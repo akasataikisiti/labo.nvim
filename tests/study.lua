@@ -1,0 +1,60 @@
+local api=vim.api
+local S=require("labo.store")
+local ui=require("labo.ui")
+S.init({root=vim.fn.tempname()})
+local function press(k)
+  api.nvim_feedkeys(api.nvim_replace_termcodes(k,true,false,true),"mx",false)
+end
+local function lines() return table.concat(api.nvim_buf_get_lines(0,0,-1,false),"\n") end
+local p=S.capture("https://x.com/test","動画")
+local k=S.new("knowledge","FFT",{"既存の本文"})
+local orig=S.record(p,"質問A","FFTを使う","ChatGPT")
+local b=S.record(p,"質問B","周波数","ChatGPT",orig)
+local c=S.record(p,"質問C","測定方法","Codex",b)
+local d=S.record(p,"質問D","別の話題","Codex",orig)
+local before=table.concat(S.read(p),"\n")
+local mode=1
+vim.ui.select=function(opts,_,cb) cb(opts[mode],mode) end
+ui.open(p)
+press("R")
+press("[")
+press("[")
+press("S")
+assert(lines():find("質問B") and not lines():find("質問C"))
+press("q")
+mode=3
+press("S")
+assert(lines():find("質問A") and lines():find("質問D") and not lines():find("既存の本文"))
+press("d")
+assert(lines():find("## 自分の理解") and lines():find("FFT"))
+assert(#S.list("knowledge")==1)
+vim.cmd("q!")
+mode=2
+press("S")
+require("labo.ai").run=function(prompt,done,opts)
+  assert(opts.summary and prompt:find("質問B") and prompt:find("質問C") and not prompt:find("質問D") and not prompt:find("質問A"))
+  done("# 周波数の測定\n\n## 要点\nFFTについて")
+end
+press("<C-s>")
+assert(lines():find("周波数の測定") and lines():find("関連ノート候補"))
+assert(lines():find(vim.fn.fnamemodify(c,":t"),1,true) and not lines():find(vim.fn.fnamemodify(d,":t"),1,true))
+assert(#S.list("knowledge")==1)
+api.nvim_buf_set_lines(0,0,1,false,{"# 編集したタイトル"})
+vim.cmd.write()
+vim.wait(50)
+assert(#S.list("knowledge")==2)
+assert(table.concat(S.read(p),"\n")==before and S.read(k)[5]=="既存の本文")
+local titles=vim.tbl_map(S.title,S.list("knowledge"))
+assert(vim.tbl_contains(titles,"編集したタイトル"),vim.inspect(titles))
+press("S")
+local getreg=vim.fn.getreg
+vim.fn.getreg=function() return "# 別のノート\n\n質問の答え" end
+press("P")
+vim.fn.getreg=getreg
+assert(lines():find("別のノート"))
+press("<C-s>")
+vim.wait(50)
+assert(#S.list("knowledge")==3)
+press("q")
+ui.close()
+print("STUDY PASS")
