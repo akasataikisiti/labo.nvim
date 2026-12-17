@@ -13,7 +13,8 @@ function M.prompt(path,question,turn)
     prev=answer
     prev=vim.fn.strcharpart(prev,0,3500)
   end
-  return table.concat(template,"\n").."\n\n# 対象ノート\n"..table.concat(doc,"\n")
+  local material=require("labo.video").context(path)
+  return table.concat(template,"\n").."\n\n# 対象ノート\n"..table.concat(doc,"\n")..material
     .."\n\n# 参考にする回答（抜粋）\n"..prev.."\n\n# 今回の依頼\n"..question
 end
 
@@ -28,6 +29,10 @@ function M.run(prompt,cb,opts)
     args={"codex","exec","-c",'web_search="disabled"',"--ephemeral","--skip-git-repo-check",
       "--sandbox","read-only","--color","never","-"}
   end
+  for _,image in ipairs(opts and opts.images or {}) do
+    table.insert(args,#args,"--image")
+    table.insert(args,#args,image)
+  end
   local ok,job=pcall(vim.system,args,{text=true,cwd=tmp,stdin=prompt},vim.schedule_wrap(function(r)
     M.job=nil
     vim.uv.fs_rmdir(tmp)
@@ -41,29 +46,30 @@ function M.run(prompt,cb,opts)
   vim.notify("Codex で調査中。画面を閉じても Neovim 内で続行します")
 end
 
-function M.ask(path,question,done,turn)
+function M.ask(path,question,done,turn,opts)
+  opts=opts or {}
   local b=api.nvim_create_buf(false,true)
   local w=api.nvim_open_win(b,true,{relative="editor",row=2,col=3,width=vim.o.columns-8,
     height=vim.o.lines-7,border="rounded",style="minimal",zindex=90,
-    title=" 送信内容を編集  Ctrl-S: Codex＋Web検索  y: コピー  q: 戻る "})
+    title=opts.title or " 送信内容を編集  Ctrl-S: Codex＋Web検索  y: コピー  q: 戻る "})
   vim.wo[w].wrap=true
-  api.nvim_buf_set_lines(b,0,-1,false,vim.split(M.prompt(path,question,turn),"\n",{plain=true}))
+  api.nvim_buf_set_lines(b,0,-1,false,vim.split(opts.prompt or M.prompt(path,question,turn),"\n",{plain=true}))
   vim.bo[b].bufhidden="wipe"
   local function contents() return table.concat(api.nvim_buf_get_lines(b,0,-1,false),"\n") end
   local function close() api.nvim_win_close(w,true) end
   vim.keymap.set("n","q",close,{buffer=b})
   vim.keymap.set("n","y",function()
     vim.fn.setreg("+",contents()); vim.fn.setreg('"',contents())
-    close(); vim.notify("ChatGPT 用にコピーしました。回答をコピーして P で取り込み")
+    close(); vim.notify("テキストをコピーしました。回答は一覧で P を押して取り込み")
   end,{buffer=b})
   vim.keymap.set("n","<C-s>",function()
     local prompt=contents()
     if M.job then return vim.notify("調査中です") end
     close()
     M.run(prompt,function(answer)
-      done(store.record(path,prompt,answer,"Codex",turn))
+      done(store.record(path,prompt,answer,opts.agent or "Codex",turn))
       vim.notify("調査完了 · "..store.title(path))
-    end)
+    end,opts)
   end,{buffer=b})
 end
 return M

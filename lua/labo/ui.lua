@@ -23,7 +23,7 @@ local function decorate(s)
     local foot=footer[j]
     if j==4 then
       label=s.view.." · "..index.." "..title
-      foot="Q 疑問  "..(s.path and "R 調査  " or "")..action..(s.path and s.view=="ノート" and "  m メモ" or "").."  ? 操作  q 閉じる"
+      foot=(index==1 and "V 動画概要  " or "").."Q 疑問  "..(s.path and "R 調査  " or "")..action.."  ? 操作  q 閉じる"
     end
     local active=w==api.nvim_get_current_win()
     api.nvim_win_set_config(w,{title=" "..(active and "▸ " or "")..j.." "..label.." ",footer=" "..foot.." "})
@@ -34,6 +34,7 @@ end
 local state
 local help={
   "# Labo  /  操作ガイド","",
+  "V    動画概要。s 要約  t 字幕  F 映像分析  l 手元の動画  w 保存",
   "Q    疑問と理解度の一覧。Tab で未解決・候補・解決済み・知識を切替",
   "左は3つの一覧。右には選択した項目の内容が出ます。",
   "1 調べたいこと ｜ 投稿や記事から始める",
@@ -159,7 +160,10 @@ function M.capture()
     if not url:match("^https?://%S+$") then return vim.notify("http(s) の URL を入力してください") end
     vim.ui.input({prompt="何を知りたい？ "},function(title)
       if not title then return end
-      M.open(S.capture(url,title))
+      local path=S.capture(url,title)
+      M.open(path)
+      local video=require("labo.video")
+      if video.url(path) then video.open(path) end
     end)
   end)
 end
@@ -194,6 +198,7 @@ local function bind(s,i)
   map("?",function() preview(s,nil,false,true); focus(s,4) end)
   map("z",function() if s.zoom then s.zoom=nil else s.zoom=i end; layout(s) end)
   map("i",M.capture)
+  map("V",function(p) require("labo.video").open(p) end,true)
   map("p",function()
     input("プロジェクト: ",s.cwd,function(dir)
       if fn.isdirectory(fn.expand(dir))==0 then return vim.notify("ディレクトリがありません") end

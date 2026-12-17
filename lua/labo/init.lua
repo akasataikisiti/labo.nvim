@@ -11,6 +11,7 @@ function M.setup(opts)
     LaboQuestions=function() require("labo.questions").open() end,
     LaboCapture=ui.capture,
     LaboStop=function()
+      require("labo.video").stop()
       local job=require("labo.ai").job
       if job then job:kill(15) end
     end,
