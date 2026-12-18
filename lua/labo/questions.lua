@@ -1,6 +1,7 @@
 local api, fn = vim.api, vim.fn
 local S = require("labo.store")
 local progress = require("labo.progress")
+local D=require("labo.style")
 local M = {}
 local names={"未解決","候補","解決済み","知識"}
 local empty={"n で疑問を追加  ·  Tab で会話の候補を見る","会話から質問が見つかるとここに表示されます",
@@ -11,18 +12,19 @@ function M.capture(source,default,after)
   vim.ui.input({prompt="残したい疑問: ",default=default or ""},function(title)
     if not title or vim.trim(title)=="" then return end
     local x=progress.create(source,vim.trim(title))
-    if after then after(x) else vim.notify("疑問を記録しました · "..x.title) end
+    if after then after(x) else D.notify("疑問を記録しました · "..x.title) end
   end)
 end
 
 local function write(buf,lines)
+  api.nvim_buf_clear_namespace(buf,D.ns,0,-1)
   vim.bo[buf].modifiable=true
   api.nvim_buf_set_lines(buf,0,-1,false,lines)
   vim.bo[buf].modifiable=false
 end
 
 function M.open(path,turn)
-  if vim.o.lines<16 or vim.o.columns<52 then return vim.notify("52列 × 16行以上に広げてください") end
+  if vim.o.lines<16 or vim.o.columns<52 then return D.notify("52列 × 16行以上に広げてください") end
   local function panel(enter)
     local b=api.nvim_create_buf(false,true)
     vim.bo[b].bufhidden="wipe"
@@ -70,6 +72,8 @@ function M.open(path,turn)
       end
     end
     write(detail,lines)
+    D.mark(detail,1,"Heading")
+    D.mark(detail,2,x.level==4 and "Done" or "Pending")
     api.nvim_win_set_cursor(preview,{1,0})
   end
   local function render(target)
@@ -87,9 +91,17 @@ function M.open(path,turn)
       end
     end
     local action=({"x 解決","s 未解決に登録","x 再開","0–4 理解度"})[page]
-    api.nvim_win_set_config(win,{title=" "..table.concat(labels,"  ").." ",
-      footer=" Tab 切替  "..action.."  n 新規  / 検索 "..filter})
+    local title=table.concat(labels,"  ")
+    if fn.strdisplaywidth(title)>api.nvim_win_get_width(win)-2 then title=page.."/4  "..labels[page] end
+    D.frame(win,title,"Tab 切替  "..action.."  n 新規  / 検索 "..filter)
+    D.frame(preview,D.icon("").."詳細","0–4 理解度  m メモ  Enter 出典  ? 操作  q 戻る",false)
     write(buf,#rows>0 and rows or {"  — 0 件 —"})
+    for row,x in ipairs(items) do
+      local group=x.done and "Done" or x.candidate and "Muted" or "Focus"
+      D.mark(buf,row,group,1,2)
+      local glyph=({"○","◔","◐","◕","●"})[x.level+1]
+      api.nvim_buf_set_extmark(buf,D.ns,row-1,0,{virt_text={{D.icon(glyph),"Labo"..group}},virt_text_pos="inline"})
+    end
     api.nvim_win_set_cursor(win,{pos,0})
     describe()
   end
@@ -121,7 +133,7 @@ function M.open(path,turn)
     if x.candidate then progress.update(x); refresh(x) end
   end,true)
   map("x",function(x)
-    if x.concept then return vim.notify("知識は 0〜4 で評価してください") end
+    if x.concept then return D.notify("知識は 0〜4 で評価してください") end
     progress.update(x,nil,not x.done)
     refresh(x)
   end,true)
@@ -137,7 +149,7 @@ function M.open(path,turn)
     end)
   end,true)
   local function open(file,row)
-    if not file or fn.filereadable(file)==0 then return vim.notify("参照先がありません") end
+    if not file or fn.filereadable(file)==0 then return D.notify("参照先がありません") end
     close()
     require("labo.ui").close()
     vim.cmd.tabedit(fn.fnameescape(file))

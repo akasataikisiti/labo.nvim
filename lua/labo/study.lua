@@ -1,6 +1,7 @@
 local api, fn = vim.api, vim.fn
 local store = require("labo.store")
 local ai = require("labo.ai")
+local D=require("labo.style")
 local M = {}
 
 -- Keep the original chronological IDs even when extracting one subtree.
@@ -55,8 +56,10 @@ local function window(title,footer,lines)
   local b = api.nvim_create_buf(false,true)
   local width,height = math.min(105,vim.o.columns-6),vim.o.lines-6
   local w = api.nvim_open_win(b,true,{relative="editor",style="minimal",border="rounded",
-    row=1,col=math.floor((vim.o.columns-width)/2)-1,width=width,height=height,
-    title=" "..title.." ",footer=" "..footer.." ",zindex=90})
+    row=1,col=math.floor((vim.o.columns-width)/2)-1,width=width,height=height,zindex=90})
+  if width<56 and title:find("送信前") then footer="Ctrl-S 送信  y コピー  P 貼付  d 手書き  q 戻る" end
+  D.frame(w,D.note_icon()..title,footer)
+  D.markdown(b)
   vim.wo[w].wrap=true
   vim.wo[w].linebreak=true
   vim.bo[b].bufhidden="wipe"
@@ -89,11 +92,11 @@ local function draft(path,body,links,source)
     if saved then return end
     local data=api.nvim_buf_get_lines(b,0,-1,false)
     local title=vim.trim((table.remove(data,1) or ""):match("^#%s+(.+)") or "")
-    if title=="" then return vim.notify("1 行目に # タイトル を入力してください") end
+    if title=="" then return D.notify("1 行目に # タイトル を入力してください") end
     local dest=store.new("knowledge",title,data)
     saved=true
     vim.bo[b].modified=false
-    vim.notify("知識ノートに保存しました： "..dest.."  ·  一覧の 3 で開けます")
+    D.notify("知識ノートに保存しました： "..dest.."  ·  一覧の 3 で開けます")
     vim.schedule(close)
   end
   api.nvim_create_autocmd("BufWriteCmd",{buffer=b,callback=save})
@@ -113,7 +116,7 @@ local function review(path,turns,tree,ids)
   map("y",function()
     fn.setreg("+",contents())
     fn.setreg('"',contents())
-    vim.notify("ChatGPT に貼り付け、回答をコピーしてこの画面で P")
+    D.notify("ChatGPT に貼り付け、回答をコピーしてこの画面で P")
   end)
   local function use(body)
     local source=contents()
@@ -122,23 +125,23 @@ local function review(path,turns,tree,ids)
   end
   map("P",function()
     local body=fn.getreg("+")
-    if vim.trim(body)=="" then return vim.notify("クリップボードが空です") end
+    if vim.trim(body)=="" then return D.notify("クリップボードが空です") end
     use(body)
   end)
   map("d",function()
     use("# "..store.title(path).." の学習メモ\n\n## 要点\n\n## 用語と意味\n\n## 未解決の疑問\n\n## 自分で試すこと")
   end)
   map("<C-s>",function()
-    if ai.job then return vim.notify("Codex が処理中です") end
+    if ai.job then return D.notify("Codex が処理中です") end
     local source=contents()
-    if vim.trim(source)=="" then return vim.notify("送信内容が空です") end
+    if vim.trim(source)=="" then return D.notify("送信内容が空です") end
     close()
     ai.run(source,function(body) draft(path,body,links,source) end,{summary=true})
   end)
 end
 
 function M.open(path,turns,tree,index)
-  if not turns[index] then return vim.notify("まず a で質問するか、P で回答を取り込んでください") end
+  if not turns[index] then return D.notify("まず a で質問するか、P で回答を取り込んでください") end
   local branch=scope(tree,index,2)
   local options={"表示中の会話のみ","ここから先の分岐も含む（"..#branch.." 件）",
     "この項目の全会話（"..#turns.." 件）"}

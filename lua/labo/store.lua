@@ -37,7 +37,7 @@ end
 function M.append(path,lines)
   local b = fn.bufnr(path)
   if b>0 and vim.api.nvim_buf_is_loaded(b) and vim.bo[b].modified then
-    vim.notify("編集中のノートに追記しました。:w で保存してください")
+    require("labo.style").notify("編集中のノートに追記しました。:w で保存してください")
     vim.api.nvim_buf_set_lines(b,-1,-1,false,lines)
   else
     assert(fn.writefile(lines,path,"a")==0)

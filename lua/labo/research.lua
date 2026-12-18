@@ -1,6 +1,7 @@
 local api, fn = vim.api, vim.fn
 local store = require("labo.store")
 local Tree = require("labo.tree")
+local D=require("labo.style")
 local M = {}
 
 local function selected()
@@ -17,6 +18,7 @@ function M.open(path, initial)
   vim.bo[chat].bufhidden = "wipe"
   vim.bo[chat].buflisted = false
   vim.bo[chat].swapfile = false
+  D.markdown(chat)
   vim.wo[left].wrap = true
   vim.wo[left].linebreak = true
   vim.wo[left].number = false
@@ -32,7 +34,7 @@ function M.open(path, initial)
       right = api.nvim_get_current_win()
       api.nvim_win_set_buf(right,note)
       vim.wo[right].wrap = true
-      vim.wo[right].winbar = " %#Title#自分のノート%*  :w 保存  Ctrl-W p 会話へ"
+      vim.wo[right].winbar = " %#LaboHeading#"..D.icon("").."自分のノート%* %m  :w 保存  Ctrl-W p 会話へ"
       api.nvim_win_set_cursor(right,{api.nvim_buf_line_count(note),0})
     else
       api.nvim_set_current_win(right)
@@ -43,6 +45,17 @@ function M.open(path, initial)
 
   local turns, index, first, current = {}, 0, 0, nil
   local tree, positions = nil, {}
+  local function update_bar()
+    if not api.nvim_win_is_valid(left) then return end
+    local width=api.nvim_win_get_width(left)
+    local keys=width>=88 and "  a 質問  b 分岐  gt ツリー  S まとめ  ? 操作  q 戻る"
+      or width>=44 and "  gt ツリー  ? 操作  q 戻る" or "  ?  q 戻る"
+    local count=current and (index.."/"..#turns.."  ") or ""
+    local space=width-fn.strdisplaywidth(keys..count)-2
+    local trail=current and Tree.breadcrumb(tree,index,space) or "新しい調査"
+    vim.wo[left].winbar=" %#LaboFocus#"..count.."%#LaboHeading#"..trail:gsub("%%","%%%%").."%*%="..keys
+  end
+  api.nvim_create_autocmd({"WinResized","VimResized"},{buffer=chat,callback=update_bar})
   local function show(n)
     if not api.nvim_win_is_valid(left) or api.nvim_win_get_buf(left) ~= chat then return end
     if current then positions[current] = api.nvim_win_get_cursor(left) end
@@ -64,13 +77,16 @@ function M.open(path, initial)
     vim.bo[chat].modifiable = true
     api.nvim_buf_set_lines(chat,0,-1,false,lines)
     vim.bo[chat].modifiable = false
-    local ns = api.nvim_create_namespace("labo.research")
-    api.nvim_buf_clear_namespace(chat,ns,0,-1)
-    for _,row in ipairs({0, first-2}) do
-      if row>=0 then api.nvim_buf_set_extmark(chat,ns,row,0,{line_hl_group="Title"}) end
+    D.paint(chat,lines)
+    if current then
+      for _,label in ipairs({{1,"Focus",""},{first-1,"AI","󰚩"}}) do
+        local row,group,icon=unpack(label)
+        D.mark(chat,row,group)
+        api.nvim_buf_set_extmark(chat,D.ns,row-1,0,{
+          virt_text={{D.icon(icon),"Labo"..group}},virt_text_pos="inline"})
+      end
     end
-    local trail = current and Tree.trail(tree,index) or "新しい調査"
-    vim.wo[left].winbar = " %#Title#"..trail.."%*  Q 疑問  S 学習ノート  gt ツリー  b 分岐  H 親  L 子  ? 操作  q 戻る"
+    update_bar()
     local pos = positions[current]
     api.nvim_win_set_cursor(left,pos and pos[1]<=#lines and pos or {1,0})
   end
@@ -88,12 +104,12 @@ function M.open(path, initial)
   map("n","[",function() show(index-1) end)
   map("n","]",function() show(index+1) end)
   map("n","gt",function()
-    if not current then return vim.notify("a で最初の質問を作成してください") end
+    if not current then return D.notify("a で最初の質問を作成してください") end
     Tree.pick(tree,index,tree.roots,show)
   end)
   map("n","H",function()
     if tree.parent[index] then show(tree.parent[index])
-    else vim.notify("ここが話題の起点です") end
+    else D.notify("ここが話題の起点です") end
   end)
   map("n","L",function()
     local children=tree.children[index] or {}
@@ -112,21 +128,21 @@ function M.open(path, initial)
     require("labo.study").open(path,turns,tree,index)
   end)
   map("n","?",function()
-    vim.notify("調査  ·  "..store.title(path).."\ngV 動画概要  S 学習ノートを作成  [ ] 時系列  a 追加質問  P 回答取込\nb 用語で分岐  H 親  L 子  gt ツリー\n選択して m 引用 / a 質問 / b 分岐\ne ノートへ  :w 保存  Ctrl-W p 会話へ  q 一覧に戻る")
+    D.notify("調査  ·  "..store.title(path).."\ngV 動画概要  S 学習ノートを作成  [ ] 時系列  a 追加質問  P 回答取込\nb 用語で分岐  H 親  L 子  gt ツリー（za 折りたたみ）\n選択して m 引用 / a 質問 / b 分岐\ne ノートへ  :w 保存  Ctrl-W p 会話へ  q 一覧に戻る")
   end)
   local function quote(visual)
     local row = api.nvim_win_get_cursor(left)[1]
     local start = visual and math.min(fn.line("v"),row) or row
     local lines = visual and selected() or {api.nvim_get_current_line()}
     if not current or start < first or vim.trim(table.concat(lines))=="" then
-      return vim.notify("回答の本文を選択してください")
+      return D.notify("回答の本文を選択してください")
     end
     local block = {"",store.link(current,"引用元 · "..index)}
     for _,line in ipairs(lines) do table.insert(block,"> "..line) end
     edit()
     api.nvim_buf_set_lines(note,-1,-1,false,block)
     api.nvim_win_set_cursor(right,{api.nvim_buf_line_count(note),0})
-    vim.notify("ノート末尾に引用しました。:w で保存、u で取り消し")
+    D.notify("ノート末尾に引用しました。:w で保存、u で取り消し")
   end
   map("n","m",function() quote(false) end)
   map("x","m",function() quote(true) end)
@@ -146,7 +162,7 @@ function M.open(path, initial)
     local start=visual and math.min(row,fn.line("v")) or row
     local topic=visual and table.concat(selected(),"\n") or fn.expand("<cword>")
     if not turn or start<first or vim.trim(topic)=="" then
-      return vim.notify("回答の本文で用語を選択してください")
+      return D.notify("回答の本文で用語を選択してください")
     end
     local label=fn.strcharpart(vim.trim(topic):gsub("%s+"," "),0,40)
     vim.ui.input({prompt="分岐先の質問: ",default=label.."とは？"},function(q)
@@ -160,18 +176,18 @@ function M.open(path, initial)
   map("n","P",function()
     local parent=current
     local answer=fn.getreg("+")
-    if vim.trim(answer)=="" then return vim.notify("クリップボードが空です") end
+    if vim.trim(answer)=="" then return D.notify("クリップボードが空です") end
     vim.ui.input({prompt="ChatGPT に送った質問: "},function(q)
       if q and vim.trim(q)~="" then reload(store.record(path,q,answer,"ChatGPT",parent)) end
     end)
   end)
   map("n","q",function()
     if vim.api.nvim_buf_is_valid(note) and vim.bo[note].modified then
-      return vim.notify("ノートが未保存です。e で移動し :w で保存してください")
+      return D.notify("ノートが未保存です。e で移動し :w で保存してください")
     end
     for _,w in ipairs(api.nvim_tabpage_list_wins(tab)) do
       if w~=left and (w~=right or api.nvim_win_get_buf(w)~=note) then
-        return vim.notify("追加のウィンドウを閉じてから戻ってください")
+        return D.notify("追加のウィンドウを閉じてから戻ってください")
       end
     end
     if #api.nvim_list_tabpages()>1 then vim.cmd.tabclose() else vim.cmd.enew() end

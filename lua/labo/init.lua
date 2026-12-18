@@ -1,5 +1,6 @@
 local M={}
 function M.setup(opts)
+  require("labo.style").icons=opts.icons~=false
   local S=require("labo.store")
   S.init(opts or {})
   local ui=require("labo.ui")
@@ -23,7 +24,7 @@ function M.setup(opts)
           local p=S.project(dir)
           S.checkpoint(p,v,file)
           vim.fn.writefile({p},S.root.."/.last")
-          vim.notify("再開地点を保存しました")
+          require("labo.style").notify("再開地点を保存しました")
         end
       end)
     end,
