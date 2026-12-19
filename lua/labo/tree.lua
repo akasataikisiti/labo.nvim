@@ -5,10 +5,11 @@ local M = {}
 
 -- Older files are roots. Only accept earlier parents in this same notebook.
 function M.build(turns)
-  local tree = {roots={}, children={}, parent={}, titles={}}
+  local tree = {roots={}, children={}, parent={}, titles={},meta={}}
   tree.turns=turns
   local seen = {}
   for i,turn in ipairs(turns) do
+    tree.meta[i]=require("labo.route").meta(turn)
     local parent = seen[store.parent(turn)]
     local group = parent and tree.children[parent] or tree.roots
     table.insert(group,i)
@@ -50,7 +51,7 @@ function M.pick(tree,current,roots,choose)
       local last = j==#group
       local here = id==current
       local label = (here and "● " or "  ")..prefix..(last and "└─ " or "├─ ")
-      table.insert(rows,label.."#"..id.."  "..tree.titles[id])
+      table.insert(rows,label..(tree.meta[id].edge=="aside" and "↳ " or "").."#"..id.."  "..tree.titles[id])
       table.insert(ids,id)
       if here then pos=#rows end
       visit(tree.children[id],prefix..(last and "   " or "│  "))
@@ -58,6 +59,7 @@ function M.pick(tree,current,roots,choose)
   end
   visit(roots,"")
   local b = api.nvim_create_buf(false,true)
+  require("labo.search").bind(b)
   local width = math.min(vim.o.columns-6,94)
   local preview=vim.o.lines>=20 and tree.turns
   local height = math.min(#rows,vim.o.lines-(preview and 11 or 6))
@@ -101,6 +103,7 @@ function M.pick(tree,current,roots,choose)
   api.nvim_win_set_cursor(w,{pos,0})
   if preview then
     local out=api.nvim_create_buf(false,true)
+    require("labo.search").bind(out)
     vim.bo[out].bufhidden="wipe"
     local pane=api.nvim_open_win(out,false,{relative="editor",style="minimal",border="rounded",
       width=width,height=3,row=top+height+2,col=col,zindex=85,focusable=false})

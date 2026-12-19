@@ -54,6 +54,7 @@ end
 
 local function window(title,footer,lines)
   local b = api.nvim_create_buf(false,true)
+  require("labo.search").bind(b)
   local width,height = math.min(105,vim.o.columns-6),vim.o.lines-6
   local w = api.nvim_open_win(b,true,{relative="editor",style="minimal",border="rounded",
     row=1,col=math.floor((vim.o.columns-width)/2)-1,width=width,height=height,zindex=90})
@@ -96,7 +97,7 @@ local function draft(path,body,links,source)
     local dest=store.new("knowledge",title,data)
     saved=true
     vim.bo[b].modified=false
-    D.notify("知識ノートに保存しました： "..dest.."  ·  3 → 知識ノート、または gk で開けます")
+    D.notify("知識ノートに保存しました： "..dest.."  ·  2 → 知識ノート、または gk で開けます")
     vim.schedule(close)
   end
   api.nvim_create_autocmd("BufWriteCmd",{buffer=b,callback=save})

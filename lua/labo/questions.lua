@@ -30,6 +30,7 @@ function M.open(path,turn,scope)
   if vim.o.lines<16 or vim.o.columns<52 then return D.notify("52列 × 16行以上に広げてください") end
   local function panel(enter)
     local b=api.nvim_create_buf(false,true)
+    require("labo.search").bind(b)
     vim.bo[b].bufhidden="wipe"
     local w=api.nvim_open_win(b,enter,{relative="editor",row=1,col=1,width=20,height=3,
       border="rounded",style="minimal",zindex=78,focusable=enter})

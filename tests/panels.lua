@@ -1,0 +1,70 @@
+local api,fn=vim.api,vim.fn
+local S=require("labo.store")
+local ui=require("labo.ui")
+local copied
+vim.g.clipboard={name="Test",copy={["+"]=function(lines) copied=lines end,["*"]=function() end},
+  paste={["+"]=function() return {copied,"v"} end,["*"]=function() return {{},"v"} end}}
+local root=fn.tempname()
+require("labo").setup({root=root,experiments=root.."/dev"})
+local function press(k)
+  api.nvim_feedkeys(api.nvim_replace_termcodes(k,true,false,true),"mx",false)
+end
+local function body() return table.concat(api.nvim_buf_get_lines(0,0,-1,false),"\n") end
+local win=api.nvim_get_current_win
+local p=S.new("projects","字幕の実験",{"## 記録"})
+S.new("projects","別の記事",{"## 記録"})
+local note=S.new("knowledge","同期",{"音と映像の間隔","[例](https://example.org/info)"})
+S.append(p,{S.link(note)})
+local parent=S.record(p,"最初の質問","親の回答","Test")
+S.record(p,"続きの質問","子の回答","Test",parent)
+local default
+vim.ui.input=function(opts,cb) default=opts.default; cb("具体例は？") end
+ui.open(p)
+local left=win()
+local step=fn.line(".")==1 and "]" or "["
+press("<Space>")
+local right=win()
+assert(right~=left and body():find("字幕の実験"))
+press(step)
+assert(win()==right and body():find("別の記事"))
+press(step=="]" and "[" or "]")
+assert(body():find("字幕の実験"))
+press("?")
+assert(win()~=right and body():find("Markdown リンク"))
+press("q")
+assert(win()==right)
+press("<Esc>")
+assert(win()==left)
+press("4")
+for i,line in ipairs(api.nvim_buf_get_lines(0,0,-1,false)) do
+  if line:find("同期") then api.nvim_win_set_cursor(0,{i,0}); break end
+end
+press("<CR>")
+assert(api.nvim_buf_get_name(0)==note)
+vim.cmd.quit()
+vim.wait(50)
+assert(win()==right)
+press("2")
+assert(body():find("Question Stream: 2") and body():find("Development Stream: 0"))
+press("]")
+assert(body():find("続きの質問"))
+press("3L")
+local tree=win()
+press("4H")
+assert(win()==right and body():find("親の回答"))
+press("L")
+assert(body():find("子の回答"))
+press("Y")
+assert(fn.getreg('"')=="子の回答" and copied[1]=="子の回答")
+press("GVm")
+assert(table.concat(S.read(p),"\n"):find("> 子の回答"))
+press("GVQ")
+assert(default=="子の回答" and #S.list("questions")==1)
+press("GVtb")
+assert(win()~=right and body():find("抜粋") and body():find("子の回答"),body())
+press("q")
+assert(win()==right)
+press("<Esc>")
+assert(win()==tree)
+ui.close()
+print("PANELS PASS")

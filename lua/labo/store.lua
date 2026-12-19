@@ -57,21 +57,21 @@ function M.list(group)
   return paths
 end
 
-function M.capture(url,title)
+function M.capture(url,title,name)
   local host=url:match("^https?://([^/]+)") or ""
   local source=host:gsub("^www%.","")
-  return M.new("projects",title~="" and title or url,{
+  return M.new("projects",name or (title~="" and title or url),{
     "出典 "..source,"",url,"","## 分かりたいこと",title,"",
-    "## 自分のメモ","","## 記録"})
+    "## 記録"})
 end
 
-function M.project(dir)
+function M.project(dir,name)
   dir=vim.fs.normalize(dir)
   assert(fn.isdirectory(dir)==1,"ディレクトリがありません")
   for _,p in ipairs(M.list("projects")) do
-    if M.dir(p)==dir then return p end
+    if M.dir(p)==dir and (not name or M.title(p)==name) then return p end
   end
-  return M.new("projects",vim.fs.basename(dir),{"場所 "..dir,"","## 作業記録"})
+  return M.new("projects",name or vim.fs.basename(dir),{"場所 "..dir,"","## 作業記録"})
 end
 
 local function metadata(path)
@@ -135,11 +135,24 @@ function M.checkpoint(path,nextstep,source)
   M.append(path,lines)
 end
 
-function M.thread(path)
+function M.stream(turn)
+  if turn then
+    for _,line in ipairs(M.read(turn)) do
+      if line=="## 質問" then break end
+      if line=="Stream: development" then return "development" end
+    end
+  end
+  return "question"
+end
+
+function M.thread(path,stream)
   local out={}
   for _,l in ipairs(M.read(path)) do
     local id=l:match("^%[会話.-%]%(%../conversations/([%w%-]+%.md)%)")
-    if id then table.insert(out,M.root.."/conversations/"..id) end
+    if id then
+      local t=M.root.."/conversations/"..id
+      if not stream or M.stream(t)==stream then table.insert(out,t) end
+    end
   end
   return out
 end
@@ -160,9 +173,12 @@ function M.parent(turn)
   end
 end
 
-function M.record(path,prompt,answer,agent,parent)
+function M.record(path,prompt,answer,agent,parent,mode,edge,stream)
   local label="会話 "..os.date("%F %R").." · "..agent
-  local data={M.link(path)}
+  stream=stream or M.stream(parent)
+  assert(not parent or M.stream(parent)==stream,"別ストリームには接続できません")
+  local data={M.link(path),"Stream: "..stream}
+  if mode then table.insert(data,"Labo: "..mode.." "..(edge or "next")) end
   if parent then table.insert(data,M.link(parent,"親の会話")) end
   vim.list_extend(data,{"","## 質問",prompt,"","## 回答",answer})
   local p=M.new("conversations",label,data)

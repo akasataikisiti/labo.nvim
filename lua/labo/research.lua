@@ -10,7 +10,8 @@ local function selected()
   return lines
 end
 
-function M.open(path, initial)
+function M.open(path, initial, stream)
+  stream=stream or store.stream(initial)
   vim.cmd.tabnew()
   local tab = api.nvim_get_current_tabpage()
   local left, chat = api.nvim_get_current_win(), api.nvim_get_current_buf()
@@ -19,6 +20,7 @@ function M.open(path, initial)
   vim.bo[chat].buflisted = false
   vim.bo[chat].swapfile = false
   D.markdown(chat)
+  require("labo.search").bind(chat)
   vim.wo[left].wrap = true
   vim.wo[left].linebreak = true
   vim.wo[left].number = false
@@ -33,6 +35,7 @@ function M.open(path, initial)
       vim.cmd(vim.o.columns >= 100 and "botright vsplit" or "botright split")
       right = api.nvim_get_current_win()
       api.nvim_win_set_buf(right,note)
+      require("labo.search").bind(note,right)
       vim.wo[right].wrap = true
       vim.wo[right].winbar = " %#LaboHeading#"..D.icon("").."自分のノート%* %m  :w 保存  Ctrl-W p 会話へ"
       api.nvim_win_set_cursor(right,{api.nvim_buf_line_count(note),0})
@@ -91,7 +94,8 @@ function M.open(path, initial)
     api.nvim_win_set_cursor(left,pos and pos[1]<=#lines and pos or {1,0})
   end
   local function reload(turn)
-    turns = store.thread(path)
+    stream=turn and store.stream(turn) or stream
+    turns = store.thread(path,stream)
     tree = Tree.build(turns)
     local pos = fn.index(turns,turn or "")
     show(pos>=0 and pos+1 or #turns)
@@ -151,7 +155,7 @@ function M.open(path, initial)
     vim.ui.input({prompt=excerpt and "選択部分への質問: " or "質問: "},function(question)
       if not question or vim.trim(question)=="" then return end
       if excerpt then question=question.."\n\n抜粋：\n"..excerpt end
-      require("labo.ai").ask(path,question,reload,turn)
+      require("labo.ai").ask(path,question,reload,turn,{continue=true,stream=stream})
     end)
   end
   map("n","a",function() ask() end)
@@ -168,7 +172,7 @@ function M.open(path, initial)
     vim.ui.input({prompt="分岐先の質問: ",default=label.."とは？"},function(q)
       if not q or vim.trim(q)=="" then return end
       local question=q.."\n\n親の回答から選んだ箇所：\n"..topic
-      require("labo.ai").ask(path,question,reload,turn)
+      require("labo.ai").ask(path,question,reload,turn,{branch=true,stream=stream})
     end)
   end
   map("n","b",function() branch(false) end)
@@ -178,7 +182,7 @@ function M.open(path, initial)
     local answer=fn.getreg("+")
     if vim.trim(answer)=="" then return D.notify("クリップボードが空です") end
     vim.ui.input({prompt="ChatGPT に送った質問: "},function(q)
-      if q and vim.trim(q)~="" then reload(store.record(path,q,answer,"ChatGPT",parent)) end
+      if q and vim.trim(q)~="" then reload(store.record(path,q,answer,"ChatGPT",parent,nil,nil,stream)) end
     end)
   end)
   map("n","q",function()
@@ -191,7 +195,7 @@ function M.open(path, initial)
       end
     end
     if #api.nvim_list_tabpages()>1 then vim.cmd.tabclose() else vim.cmd.enew() end
-    require("labo.ui").open(path)
+    require("labo.ui").open(path,current)
   end)
 end
 

@@ -67,7 +67,7 @@ press("q")
 assert(ai.prompt(item,"質問"):find("音の強さ"))
 ui.close()
 local x="https://x.com/example/status/"..vim.uv.hrtime()
-local values={x,"X 投稿"}
+local values={"Xの分析",x,"X 投稿"}
 vim.ui.input=function(_,cb) cb(table.remove(values,1)) end
 fn.getreg=function() return "" end
 ui.capture()

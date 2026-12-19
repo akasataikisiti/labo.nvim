@@ -129,20 +129,80 @@ function M.resources(path,skip_questions)
   return data
 end
 
+function M.remote(dir)
+  if not dir or fn.isdirectory(dir)==0 or fn.executable("git")==0 then return end
+  local r=vim.system({"git","-C",dir,"config","--local","--get-regexp","^remote\\..*\\.url$"},{text=true}):wait(1200)
+  if r.code~=0 then return end
+  local fallback
+  for line in r.stdout:gmatch("[^\n]+") do
+    local name,url=line:match("^remote%.(.-)%.url%s+(%S+)")
+    if url then
+      url=url:gsub("[?#].*$","")
+      local protocol,host,path=url:match("^(%a+)://([^/]+)/(.+)$")
+      if not host then host,path=url:match("^[^@]+@([^:]+):(.+)$") end
+      if host and (not protocol or vim.tbl_contains({"ssh","git","http","https"},protocol)) then
+        host=host:gsub("^.*@","")
+        if protocol=="ssh" then host=host:gsub(":%d+$","") end
+        local web=(protocol=="http" and "http" or "https").."://"..host.."/"..path:gsub("%.git$","")
+        if name=="origin" then return web end
+        fallback=fallback or web
+      end
+    end
+  end
+  return fallback
+end
+
 function M.overview(path,d)
   local m=M.info(path)
-  local lines={"# "..S.title(path),m.kind..(m.star and "  ★ お気に入り" or "")
-    ..(m.archived and "  アーカイブ" or "")..(#m.tags>0 and "  #"..table.concat(m.tags," #") or ""),
-    "作業場所  "..(S.dir(path) or "未設定  ·  d で追加"),""}
-  if d.next then vim.list_extend(lines,{"→ 次の一手  "..d.next,""}) end
-  table.insert(lines,("会話 %d 件   知識 %d   未解決 %d"):format(#S.thread(path),#d.notes,d.questions))
-  vim.list_extend(lines,{"","## 最近の活動"})
-  for i=1,math.min(3,#d.activity) do
-    local a=d.activity[i]
-    table.insert(lines,a.date.."  "..a.title)
+  local first=S.thread(path)[1]
+  local question=first and S.dialogue(first) or ""
+  if question=="" then
+    local doc=S.read(path)
+    for i,line in ipairs(doc) do
+      if line=="## 分かりたいこと" then question=doc[i+1] or ""; break end
+    end
   end
-  vim.list_extend(lines,{"","## プロジェクトノート"})
-  vim.list_extend(lines,vim.list_slice(S.read(path),2))
-  return lines
+  local summary=m.summary or (question~="" and "「"..fn.strcharpart(question:match("^[^\n]*"),0,180).."」を起点に調査・検証する。" or "")
+  local lines={"# "..S.title(path),"","## プロジェクト概要",summary,"",
+    "作業場所    "..(S.dir(path) or ""),"サブディレクトリ    "..(m.reference or ""),
+    "参考 URL    "..(M.remote(m.reference) or "")}
+  for _,url in ipairs(d.urls) do table.insert(lines,"出典    "..url) end
+  if d.next then table.insert(lines,"次の一手    "..d.next) end
+  vim.list_extend(lines,{"","## Markdown · 作成順"})
+  local files=vim.deepcopy(d.files)
+  for _,f in ipairs(d.refs) do files[f]=true end
+  for _,f in ipairs(S.list("questions")) do
+    for _,line in ipairs(S.read(f)) do
+      local src=line:match("^出典 (.+)$")
+      if src and files[S.root.."/"..src] then files[f]=true; break end
+    end
+  end
+  for _,f in ipairs(require("labo.memos").list(path)) do files[f]=true end
+  local paths,links={},{}
+  for f in pairs(files) do
+    if fn.filereadable(f)==1 then table.insert(paths,f) end
+  end
+  local function created(f)
+    local stat=vim.uv.fs_stat(f)
+    if not stat then return "" end
+    local t=stat.birthtime
+    if not t or t.sec==0 then t=stat.mtime end
+    return ("%012d%09d"):format(t.sec,t.nsec)
+  end
+  local times={}
+  for _,f in ipairs(paths) do times[f]=created(f) end
+  table.sort(paths,function(a,b)
+    if a==path or b==path then return a==path and b~=path end
+    return times[a]<times[b] or (times[a]==times[b] and a<b)
+  end)
+  for i,f in ipairs(paths) do
+    local title=vim.fs.dirname(f)==require("labo.memos").dir(path) and vim.fs.basename(f) or S.title(f)
+    if vim.fs.dirname(f)==S.root.."/conversations" then
+      title=(S.stream(f)=="development" and "D" or "Q").." · "..S.dialogue(f):match("^[^\n]*")
+    end
+    table.insert(lines,i..". "..S.link(f,title))
+    links[#lines]=f
+  end
+  return lines,links
 end
 return M

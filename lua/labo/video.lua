@@ -131,6 +131,7 @@ function M.open(path,onanswer)
   local data=cached(url)
   local origin=api.nvim_get_current_win()
   local b=api.nvim_create_buf(false,true)
+  require("labo.search").bind(b)
   local w=api.nvim_open_win(b,true,{relative="editor",row=1,col=2,height=vim.o.lines-5,
     width=vim.o.columns-6,style="minimal",zindex=75,border="rounded"})
   vim.bo[b].bufhidden="wipe"
@@ -145,9 +146,9 @@ function M.open(path,onanswer)
     vim.bo[b].modifiable=false
     D.paint(b,lines)
     local label=view or "取得状況"
-    local footer="s 要約  F 映像  l 手元  o 再生  w 保存  ? 操作  q 戻る"
+    local footer="a 質問  s 要約  F 映像  l 手元  o 再生  w 保存  ? 操作  q 戻る"
     if view=="静止画" then footer="Enter 画像確認  g 送信確認  r 概要  q 戻る"
-    elseif api.nvim_win_get_width(w)<58 then footer="s 要約  F 映像  ? 操作  q 戻る" end
+    elseif api.nvim_win_get_width(w)<58 then footer="a 質問  s 要約  F 映像  ? 操作  q 戻る" end
     D.frame(w,D.icon("")..label.."  │  r 概要  t 字幕  h AI要約",footer)
     api.nvim_win_set_cursor(w,{1,0})
   end
@@ -213,6 +214,11 @@ function M.open(path,onanswer)
   map("q",close)
   map("<Esc>",close)
   map("u",function() fetch(false) end)
+  map("a",function()
+    vim.ui.input({prompt="質問（自動判定）: ",default=#S.thread(path)==0 and S.title(path) or ""},function(q)
+      if q and vim.trim(q)~="" then require("labo.ai").ask(path,q,complete) end
+    end)
+  end)
   map("h",function() if not latest() then D.notify("s で要約を作成できます") end end)
   map("r",display)
   map("t",function()
@@ -247,7 +253,7 @@ function M.open(path,onanswer)
     end
     vim.ui.open(target)
   end)
-  map("?",function() show({"# 動画概要","r 概要欄  t 字幕  o ブラウザで再生（YouTube は時刻行から）",
+  map("?",function() show({"# 動画概要","a 質問（自動判定）","r 概要欄  t 字幕  o ブラウザで再生（YouTube は時刻行から）",
     "s 日本語要約 → 内容を確認 → Ctrl-S で Codex。h で直近の要約。",
     "F 公開動画 / l 手元の動画 → Enter 画像確認 → g 送信内容確認 → Ctrl-S",
     "w 概要欄と目次を Wiki に保存  u 再取得  q 閉じる",
