@@ -33,7 +33,7 @@ assert(lines():find("Question Stream: 5") and lines():find("Development Stream: 
 press("]")
 assert(lines():find("続き") and not lines():find("寄り道"))
 press("3")
-assert(lines():find("寄り道の続き") and lines():find("└─") and not lines():find("検証結果"))
+assert(lines():find("寄り道の続き") and lines():find("●─┬─┐") and not lines():find("検証結果"))
 press("]")
 assert(lines():find("検証結果") and not lines():find("最初の問い"))
 press("2]")

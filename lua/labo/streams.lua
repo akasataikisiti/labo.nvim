@@ -22,26 +22,55 @@ function M.main(tree)
   return rows
 end
 
--- Draw one rail per fork, keeping linear conversations in a single column.
+-- Rows stay in creation order. A live column points to its next visible turn.
 function M.graph(tree,fold)
-  local rows,ids={},{}
-  local function visit(id,prefix,join)
-    local children=tree.children[id]
-    local title=tree.titles[id]
-    local label=({video="映",dev="開",learn="学",research="調",notes="整"})[tree.meta[id].mode]
-    if label then title="["..label.."] "..title end
-    local node=fold[id] and #children>0 and "▶ " or "● "
-    local side=tree.meta[id].edge=="aside" and "↳ " or ""
-    table.insert(ids,id)
-    table.insert(rows,prefix..join..node..side..title)
-    if fold[id] then return end
-    local rail=join=="├─" and "│ " or join=="└─" and "  " or ""
-    for i,child in ipairs(children) do
-      local fork=#children>1 or tree.meta[child].edge=="aside"
-      visit(child,prefix..rail,fork and (i==#children and "└─" or "├─") or "")
+  local rows,ids,columns,pending={},{},{},{}
+  local width=1
+  local function reserve(id,col)
+    while pending[col] do col=col+1 end
+    pending[col],columns[id]=id,col
+    width=math.max(width,col)
+    return col
+  end
+  for id in ipairs(tree.turns) do
+    if not tree.parent[id] then reserve(id,1) end
+    local col=columns[id]
+    -- Descendants of a collapsed node never receive a column.
+    if col then
+      pending[col]=nil
+      local children=tree.children[id]
+      local closed=fold[id] and #children>0
+      local fork,last={},col
+      if not closed and #children>0 then
+        local main=children[1]
+        for _,child in ipairs(children) do
+          if tree.meta[child].edge~="aside" then main=child; break end
+        end
+        reserve(main,col)
+        for _,child in ipairs(children) do
+          if child~=main then
+            last=reserve(child,last+1)
+            fork[last]=true
+          end
+        end
+      end
+      local cells={}
+      for lane=1,width do
+        local mark=pending[lane] and "│" or " "
+        if lane==col then mark=closed and "▶" or "●"
+        elseif fork[lane] then mark=lane==last and "┐" or "┬" end
+        cells[lane]=mark..(lane>=col and lane<last and "─" or " ")
+      end
+      local meta=tree.meta[id]
+      local label=({video="映",dev="開",learn="学",research="調",notes="整"})[meta.mode]
+      local title=(meta.edge=="aside" and "↳ " or "")..(label and "["..label.."] " or "")..tree.titles[id]
+      rows[#rows+1]={graph=table.concat(cells),width=width,title=title}
+      ids[#ids+1]=id
     end
   end
-  for _,id in ipairs(tree.roots) do visit(id,"","") end
+  for i,row in ipairs(rows) do
+    rows[i]=row.graph..string.rep(" ",(width-row.width)*2)..row.title
+  end
   return rows,ids
 end
 return M
