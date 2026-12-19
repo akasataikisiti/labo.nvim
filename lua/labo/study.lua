@@ -96,7 +96,7 @@ local function draft(path,body,links,source)
     local dest=store.new("knowledge",title,data)
     saved=true
     vim.bo[b].modified=false
-    D.notify("知識ノートに保存しました： "..dest.."  ·  一覧の 3 で開けます")
+    D.notify("知識ノートに保存しました： "..dest.."  ·  3 → 知識ノート、または gk で開けます")
     vim.schedule(close)
   end
   api.nvim_create_autocmd("BufWriteCmd",{buffer=b,callback=save})

@@ -6,9 +6,9 @@ function M.setup(opts)
   local ui=require("labo.ui")
   local commands={
     Labo=function() ui.open() end,
-    LaboInbox=function() ui.open(nil,1) end,
-    LaboProjects=function() ui.open(nil,2) end,
-    LaboKnowledge=function() ui.open(nil,3) end,
+    LaboInbox=function() ui.open() end,
+    LaboProjects=function() ui.open() end,
+    LaboKnowledge=function() ui.knowledge() end,
     LaboQuestions=function() require("labo.questions").open() end,
     LaboCapture=ui.capture,
     LaboStop=function()
@@ -21,7 +21,7 @@ function M.setup(opts)
       local dir=vim.fs.root(0,".git") or vim.fn.getcwd()
       vim.ui.input({prompt="次の一手: "},function(v)
         if v and v~="" then
-          local p=S.project(dir)
+          local p=S.find_project(file~="" and file or vim.fn.getcwd()) or S.project(dir)
           S.checkpoint(p,v,file)
           vim.fn.writefile({p},S.root.."/.last")
           require("labo.style").notify("再開地点を保存しました")

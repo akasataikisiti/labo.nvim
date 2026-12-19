@@ -67,9 +67,10 @@ local function extract(lines,add)
   end
 end
 
-function M.scan()
+function M.scan(scope,skip_conversations)
   local records,seen,out=logs(),{},{ {},{},{},{} }
   local function put(x)
+    if scope and not scope[x.source] then return end
     if seen[x.id] then return end
     seen[x.id]=true
     local i=x.concept and 4 or x.candidate and 2 or x.done and 3 or 1
@@ -81,17 +82,21 @@ function M.scan()
     x.source,x.title,x.row=path,title,row
     put(x)
   end
-  for _,group in ipairs({"knowledge","projects","inbox"}) do
+  for _,group in ipairs({"knowledge","projects"}) do
     for _,p in ipairs(S.list(group)) do
-      if group=="knowledge" then add(p,S.title(p),false,true,1) end
-      extract(S.read(p),function(q,n) add(p,q,false,false,n) end)
+      if not scope or scope[p] then
+        if group=="knowledge" then add(p,S.title(p),false,true,1) end
+        extract(S.read(p),function(q,n) add(p,q,false,false,n) end)
+      end
     end
   end
-  for _,p in ipairs(S.list("conversations")) do
-    local q,answer=S.dialogue(p)
-    local title=vim.trim(q:match("[^\n]+") or "")
-    if title~="" and title~="会話ファイルを確認してください" then add(p,title,true,false) end
-    extract(vim.split(answer,"\n",{plain=true}),function(t) add(p,t,true,false) end)
+  for _,p in ipairs(skip_conversations and {} or S.list("conversations")) do
+    if not scope or scope[p] then
+      local q,answer=S.dialogue(p)
+      local title=vim.trim(q:match("[^\n]+") or "")
+      if title~="" and title~="会話ファイルを確認してください" then add(p,title,true,false) end
+      extract(vim.split(answer,"\n",{plain=true}),function(t) add(p,t,true,false) end)
+    end
   end
   for _,x in pairs(records) do put(x) end
   for _,list in ipairs(out) do

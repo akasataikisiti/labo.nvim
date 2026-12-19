@@ -3,8 +3,11 @@ local fn = vim.fn
 
 function M.init(opts)
   M.root = vim.fs.normalize(opts.root or "~/labo_wiki")
+  if fn.filereadable(M.root.."/v2/.labo-projects-v2")==1 then
+    M.root=M.root.."/v2"
+  end
   M.experiments = vim.fs.normalize(opts.experiments or "~/ai_work/labo-experiments")
-  for _, dir in ipairs({"inbox","projects","knowledge","conversations","templates","questions"}) do
+  for _, dir in ipairs({".projects","projects","knowledge","conversations","templates","questions"}) do
     fn.mkdir(M.root .. "/" .. dir, "p")
   end
 end
@@ -57,7 +60,7 @@ end
 function M.capture(url,title)
   local host=url:match("^https?://([^/]+)") or ""
   local source=host:gsub("^www%.","")
-  return M.new("inbox",title~="" and title or url,{
+  return M.new("projects",title~="" and title or url,{
     "出典 "..source,"",url,"","## 分かりたいこと",title,"",
     "## 自分のメモ","","## 記録"})
 end
@@ -71,7 +74,40 @@ function M.project(dir)
   return M.new("projects",vim.fs.basename(dir),{"場所 "..dir,"","## 作業記録"})
 end
 
+local function metadata(path)
+  return M.root.."/.projects/"..fn.sha256(vim.fs.relpath(M.root,path))..".json"
+end
+
+function M.meta(path)
+  local file=metadata(path)
+  if fn.filereadable(file)==0 then return {} end
+  return vim.json.decode(table.concat(fn.readfile(file),""))
+end
+
+function M.update(path,fields)
+  local m=M.meta(path)
+  for key,value in pairs(fields) do m[key]=value end
+  local file=metadata(path)
+  local temp=file.."."..vim.uv.hrtime()
+  assert(fn.writefile({vim.json.encode(m)},temp)==0)
+  assert(vim.uv.fs_rename(temp,file))
+end
+
+function M.find_project(file)
+  local best,depth=nil,-1
+  local last=M.read(M.root.."/.last")[1]
+  for _,p in ipairs(M.list("projects")) do
+    local dir=M.dir(p)
+    if dir and vim.fs.relpath(dir,file) and (#dir>depth or #dir==depth and p==last) then
+      best,depth=p,#dir
+    end
+  end
+  return best
+end
+
 function M.dir(path)
+  local dir=M.meta(path).dir
+  if dir~=nil then return dir or nil end
   for _,l in ipairs(M.read(path)) do
     local d=l:match("^場所 (.+)$")
     if d then return d end
@@ -83,6 +119,7 @@ function M.checkpoint(path,nextstep,source)
   local dir=M.dir(path)
   if dir and fn.isdirectory(dir)==1 then
     if source and vim.fs.relpath(dir,source) then
+      table.insert(lines,"作業場所 "..dir)
       table.insert(lines,"ファイル "..vim.fs.relpath(dir,source))
     end
     if fn.executable("git")==1 then

@@ -48,7 +48,7 @@ assert(vim.deep_equal(original,S.read(path)))
 assert(S.dialogue(child)=="50% の速度")
 D.icons=false
 ui.open(path)
-assert(api.nvim_get_current_line()==" "..title)
+assert(api.nvim_get_current_line()==" [YouTube] "..title)
 ui.close()
 vim.cmd("colorscheme default")
 assert(fn.hlexists("LaboFocus")==1)

@@ -8,7 +8,7 @@ local jobs={}
 local memory={}
 
 function M.url(path)
-  if not path or vim.fs.dirname(path)~=S.root.."/inbox" then return end
+  if not path or vim.fs.dirname(path)~=S.root.."/projects" then return end
   for _,line in ipairs(S.read(path)) do
     local host,rest=line:match("^https?://([%w%.%-]+)/(%S+)$")
     if host then
@@ -127,7 +127,7 @@ end
 
 function M.open(path,onanswer)
   local url=M.url(path)
-  if not url then return D.notify("Inbox の YouTube 動画または X の投稿を選んでください") end
+  if not url then return D.notify("プロジェクトの YouTube 動画または X の投稿を選んでください") end
   local data=cached(url)
   local origin=api.nvim_get_current_win()
   local b=api.nvim_create_buf(false,true)

@@ -14,8 +14,9 @@ end
 ui.open(p)
 assert(api.nvim_get_current_line():find("音声"))
 press("z"); press("z"); press("2")
-assert(api.nvim_get_current_line():find(vim.fs.basename(root),1,true))
+assert(api.nvim_get_current_line():find("最初の質問"))
 press("1")
+assert(table.concat(api.nvim_buf_get_lines(0,0,-1,false)):find(vim.fs.basename(root),1,true))
 local old=vim.ui.input
 vim.ui.input=function(_,cb) cb("次回は字幕を追加") end
 press("c")
@@ -43,6 +44,8 @@ assert(#S.list("knowledge")==1)
 vim.ui.input=old
 ui.close()
 ui.open()
+assert(api.nvim_get_current_line():find("音声"))
+press("3"); press("<CR>")
 assert(api.nvim_get_current_line():find("次回"))
 press("1")
 press("q")

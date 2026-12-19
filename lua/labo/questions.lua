@@ -23,7 +23,10 @@ local function write(buf,lines)
   vim.bo[buf].modifiable=false
 end
 
-function M.open(path,turn)
+function M.open(path,turn,scope)
+  local function scan()
+    return progress.scan(scope)
+  end
   if vim.o.lines<16 or vim.o.columns<52 then return D.notify("52列 × 16行以上に広げてください") end
   local function panel(enter)
     local b=api.nvim_create_buf(false,true)
@@ -36,7 +39,7 @@ function M.open(path,turn)
   end
   local detail,preview=panel(false)
   local buf,win=panel(true)
-  local page,filter,items,groups=1,"",{},progress.scan()
+  local page,filter,items,groups=1,"",{},scan()
   local function close()
     for _,w in ipairs({preview,win}) do
       if api.nvim_win_is_valid(w) then api.nvim_win_close(w,true) end
@@ -107,7 +110,7 @@ function M.open(path,turn)
   end
   local function refresh(x)
     if not api.nvim_win_is_valid(win) then return end
-    groups=progress.scan()
+    groups=scan()
     page=x.concept and 4 or x.done and 3 or 1
     filter=""
     render(x.id)
