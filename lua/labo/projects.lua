@@ -152,6 +152,24 @@ function M.remote(dir)
   return fallback
 end
 
+function M.documents(path,d)
+  d=d or M.resources(path,true)
+  local files=vim.deepcopy(d.files)
+  for _,f in ipairs(d.refs) do files[f]=true end
+  for _,f in ipairs(S.list("questions")) do
+    for _,line in ipairs(S.read(f)) do
+      local src=line:match("^出典 (.+)$")
+      if src and files[S.root.."/"..src] then files[f]=true; break end
+    end
+  end
+  for _,f in ipairs(require("labo.memos").list(path)) do files[f]=true end
+  local paths={}
+  for f in pairs(files) do
+    if fn.filereadable(f)==1 then table.insert(paths,f) end
+  end
+  return paths
+end
+
 function M.overview(path,d)
   local m=M.info(path)
   local first=S.thread(path)[1]
@@ -169,19 +187,7 @@ function M.overview(path,d)
   for _,url in ipairs(d.urls) do table.insert(lines,"出典    "..url) end
   if d.next then table.insert(lines,"次の一手    "..d.next) end
   vim.list_extend(lines,{"","## Markdown · 作成順"})
-  local files=vim.deepcopy(d.files)
-  for _,f in ipairs(d.refs) do files[f]=true end
-  for _,f in ipairs(S.list("questions")) do
-    for _,line in ipairs(S.read(f)) do
-      local src=line:match("^出典 (.+)$")
-      if src and files[S.root.."/"..src] then files[f]=true; break end
-    end
-  end
-  for _,f in ipairs(require("labo.memos").list(path)) do files[f]=true end
-  local paths,links={},{}
-  for f in pairs(files) do
-    if fn.filereadable(f)==1 then table.insert(paths,f) end
-  end
+  local paths,links=M.documents(path,d),{}
   local function created(f)
     local stat=vim.uv.fs_stat(f)
     if not stat then return "" end

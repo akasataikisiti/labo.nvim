@@ -71,6 +71,7 @@ local function decorate(s)
   end
 end
 local function preview(s,name,lines,bottom)
+  s.result=nil
   s.view=name
   set(s,4,lines,bottom and #lines or 1)
   D.paint(s.b[4],lines)
@@ -222,6 +223,21 @@ function M.capture()
   end)
 end
 
+local function show_file(s,path,line,col)
+  s.note=path
+  s.turn=nil
+  if s.path and vim.tbl_contains(S.thread(s.path),path) then
+    mode(s,S.stream(path)=="development" and 3 or 2,path)
+    s.active=3
+    s.turn=path
+    s.note=nil
+  end
+  preview(s,vim.fs.relpath(S.root,path),S.read(path))
+  s.result=path
+  focus(s,4)
+  require("labo.search").move(s.w[4],line,col)
+end
+
 edit=function(s,path)
   local b=fn.bufadd(path)
   fn.bufload(b)
@@ -231,16 +247,19 @@ edit=function(s,path)
   local pos=cursor(s,2)
   local old_tab,old_turn=s.tab,s.turn
   local old_project=s.path
+  local loc=s.result==path and api.nvim_win_get_cursor(s.w[4])
   local h=math.floor(vim.o.lines*.43)
   local w=api.nvim_open_win(b,true,{relative="editor",row=vim.o.lines-h-4,col=1,
     width=vim.o.columns-4,height=h,border="rounded",zindex=70,
     title=" 編集 "})
   require("labo.search").bind(b,w)
   D.frame(w,D.icon("")..S.title(path),":w 保存  :q 戻る")
-  api.nvim_win_set_cursor(w,{api.nvim_buf_line_count(b),0})
+  if loc then require("labo.search").move(w,loc[1],loc[2]+1)
+  else api.nvim_win_set_cursor(w,{api.nvim_buf_line_count(b),0}) end
   api.nvim_create_autocmd("WinClosed",{pattern=tostring(w),once=true,callback=function()
     vim.schedule(function()
       if state~=s or s.path~=old_project then return end
+      if loc then return show_file(s,path,loc[1],loc[2]+1) end
       refresh(s,old_project)
       if source==2 then
         s.tab=old_tab
@@ -401,7 +420,7 @@ action=function(s,key)
   elseif key=="R" then
     if s.note then M.close(); require("labo.research").open(s.note) else open_turn(s,turn) end
   elseif key=="Q" then questions(s)
-  elseif key=="e" then edit(s,s.note or p)
+  elseif key=="e" then edit(s,s.result or s.note or p)
   elseif key=="V" then require("labo.video").open(p,function() s.dirty=true end)
   elseif key=="c" or key=="u" then
     input(({c="次の一手",u="参考 URL"})[key],"",function(v)
@@ -483,7 +502,13 @@ local function fold(s,key)
   conversations(s,id); select_row(s,3)
 end
 
-local function search(method) require("labo.search").open(method,M.close) end
+local function search(method,project)
+  local s=state
+  local p=s.path
+  require("labo.search").open(method,project,function(file,line,col)
+    if s==state and s.path==p then show_file(s,file,line,col) end
+  end)
+end
 local function zoom(s,i)
   if s.zoom==i then s.zoom=nil else s.zoom=i end
   layout(s)
@@ -544,13 +569,23 @@ local function bind(s,i)
   for _,key in ipairs(keys) do
     map(key,function() action(s,key) end)
   end
-  map("r",function() focus(s,1) end)
+  if i==1 then
+    local function search_documents(method)
+      if not s.path then return D.notify("プロジェクトを選択してください") end
+      search(method,s.path)
+    end
+    map("f",function() search_documents("find_files") end,"プロジェクト内のファイル検索")
+    map("r",function() search_documents("live_grep") end,"プロジェクト内の全文検索")
+  else
+    map("r",function() focus(s,1) end)
+  end
   local function back()
     if i==4 then focus(s,s.active)
     else focus(s,1) end
   end
   map("<BS>",back,"一つ戻る")
   local function enter()
+    if i==4 and s.result then return edit(s,s.result) end
     if i==4 and s.view=="Overview" then
       local f=s.links[cursor(s,4)]
       if not f then return action(s,"e") end
@@ -696,7 +731,7 @@ local function bind(s,i)
     end)
   end)
   map("gf",function() search("find_files") end)
-  if i<4 then map("f",function() search("find_files") end) end
+  if i==2 or i==3 then map("f",function() search("find_files") end) end
   map("g/",function() search("live_grep") end)
 
 end

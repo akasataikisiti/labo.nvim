@@ -47,9 +47,9 @@ package.loaded["telescope.builtin"]={
   live_grep=function(opts) called="fr"; assert(opts.cwd==root) end,
 }
 press("<Space>ff")
-assert(called=="ff")
-ui.open(p)
+assert(called=="ff" and body():find("例を検証する。"))
 press("<Space>fr")
-assert(called=="fr")
+assert(called=="fr" and body():find("例を検証する。"))
+ui.close()
 assert(fn.maparg("<leader>fr","n")=="")
 print("OVERVIEW PASS")

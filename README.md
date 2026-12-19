@@ -26,7 +26,7 @@
 
 開発作業は外部で行い、Development では完成物や実行結果の改善を相談します。既存の会話は Question に表示します。両ストリームでプロジェクトノートを共有し、会話の文脈は選択した枝に限定します。メモは `memos/<プロジェクトID>/memo_1.md` から連番で作成し、AI に自動添付しません。
 
-`1` ～ `5` で移動、`+` で全画面切替、`?` でパネル別の操作を確認します。`<leader>ff` と `<leader>fr` はパネル内で Wiki のファイル検索・全文検索を呼びます。
+`1` ～ `5` で移動、`+` で全画面切替、`?` でパネル別の操作を確認します。`<leader>ff` と `<leader>fr` は従来どおり Wiki 全体を検索します。パネル1の `f` は選択プロジェクトのファイル検索、`r` は同じ範囲の全文検索です。対象は概要に並ぶ Markdown です。どちらの範囲でも選択したファイルをパネル4に表示し、全文検索なら一致した行に移動します。キャンセルすると元のパネルに戻ります。
 
 
 ## 旧 Wiki を移行する場合
@@ -88,7 +88,7 @@ python3 scripts/migrate.py ~/labo_wiki --apply
 
 ## セットアップ
 
-Telescope と plenary.nvim、全文検索には ripgrep が必要です。lazy.nvim の登録例は `labo.lazy.lua` を参照してください。
+Telescope と plenary.nvim、プロジェクト内検索と全文検索には ripgrep が必要です。lazy.nvim の登録例は `labo.lazy.lua` を参照してください。
 
 ```lua
 require("labo").setup({root="~/labo_wiki", keys={zoom="+", memo="te", continue="tr", branch="tb"}})

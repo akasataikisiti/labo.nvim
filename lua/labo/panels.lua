@@ -7,6 +7,7 @@ local names={"Projects","Streams","会話ツリー","本文"}
 function M.footer(s,width)
   local k=s.keys
   local hint=s.turn and (k.continue.." 続き  "..k.branch.." 分岐") or s.view=="Overview" and "Enter リンク  D 参考" or k.continue.." 質問"
+  if s.result then hint="Enter 編集  Esc 戻る" end
   local text=k.memo.." メモ  "..hint
   if fn.strdisplaywidth(text)+14<width then text=text.."  ? 操作  Esc 戻る" end
   return text
@@ -19,7 +20,8 @@ function M.help(s,i)
     {"n 新規   i URL   p 作業場所から登録   gn 新規の質問",
      "d 作業場所   D 参考コードのディレクトリ   o 開く   gR 再開",
      "T 種類   # タグ   * お気に入り   A アーカイブ   F 絞り込み",
-     "Enter 概要を読む   h 会話履歴   / プロジェクト検索"},
+     "f プロジェクト内のファイル検索   r プロジェクト内の全文検索",
+    "Enter 概要を読む   h 会話履歴   / プロジェクト検索"},
     {"[ ]  Info → Question → Development → Info",
      "Info の件数は寄り道を含みます。Enter で選択した一覧へ。",
      "各一覧は本流のみ。Enter で本文へ。/ で絞り込み。"},
