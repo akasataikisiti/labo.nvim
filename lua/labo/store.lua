@@ -21,7 +21,7 @@ function M.read(path)
 end
 
 function M.new(group,title,lines)
-  local id = os.date("%Y%m%d-%H%M%S-") .. tostring(vim.uv.hrtime()):sub(-8)
+  local id = os.date("%Y%m%d-%H%M%S-") .. string.format("%.0f",vim.uv.hrtime())
   local path = M.root .. "/" .. group .. "/" .. id .. ".md"
   local data = {"# "..title,"","作成 "..os.date("%F %R"),""}
   for _,line in ipairs(lines) do vim.list_extend(data,vim.split(line,"\n",{plain=true})) end
@@ -74,12 +74,12 @@ function M.project(dir,name)
   return M.new("projects",name or vim.fs.basename(dir),{"場所 "..dir,"","## 作業記録"})
 end
 
-local function metadata(path)
+function M.metadata(path)
   return M.root.."/.projects/"..fn.sha256(vim.fs.relpath(M.root,path))..".json"
 end
 
 function M.meta(path)
-  local file=metadata(path)
+  local file=M.metadata(path)
   if fn.filereadable(file)==0 then return {} end
   return vim.json.decode(table.concat(fn.readfile(file),""))
 end
@@ -87,7 +87,7 @@ end
 function M.update(path,fields)
   local m=M.meta(path)
   for key,value in pairs(fields) do m[key]=value end
-  local file=metadata(path)
+  local file=M.metadata(path)
   local temp=file.."."..vim.uv.hrtime()
   assert(fn.writefile({vim.json.encode(m)},temp)==0)
   assert(vim.uv.fs_rename(temp,file))
@@ -148,7 +148,7 @@ end
 function M.thread(path,stream)
   local out={}
   for _,l in ipairs(M.read(path)) do
-    local id=l:match("^%[会話.-%]%(%../conversations/([%w%-]+%.md)%)")
+    local id=l:match("^%[会話.-%]%(%../conversations/([%w%+%-]+%.md)%)")
     if id then
       local t=M.root.."/conversations/"..id
       if not stream or M.stream(t)==stream then table.insert(out,t) end
@@ -168,7 +168,7 @@ end
 function M.parent(turn)
   for _,line in ipairs(M.read(turn)) do
     if line=="## 質問" then break end
-    local id=line:match("^%[親の会話%]%(%.%./conversations/([%w%-]+%.md)%)$")
+    local id=line:match("^%[親の会話%]%(%.%./conversations/([%w%+%-]+%.md)%)$")
     if id then return M.root.."/conversations/"..id end
   end
 end

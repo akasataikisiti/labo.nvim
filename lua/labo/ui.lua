@@ -545,6 +545,29 @@ local function bind(s,i)
   map("<leader>fr",function() search("live_grep") end,"Labo 全文検索")
   map("gn",M.ask_new,"質問から新規作成")
   if i==1 then
+    local trash=require("labo.trash")
+    local function move(operation,item)
+      if state~=s then return end
+      local ok,target=pcall(operation,item)
+      if not ok then return D.notify(tostring(target),vim.log.levels.ERROR) end
+      refresh(s,target)
+      D.notify(target and "復元しました" or "ゴミ箱に移動しました。U で復元")
+    end
+    map("X",function()
+      local p=s.paths[cursor(s,1)]
+      if not p then return end
+      vim.ui.select({"キャンセル","ゴミ箱へ移動"},{
+        prompt="「"..S.title(p).."」と専用の記事・会話・メモを移動しますか？ 作業場所は残ります。",
+      },function(_,idx) if idx==2 then move(trash.remove,p) end end)
+    end,"プロジェクトをゴミ箱へ")
+    map("U",function()
+      local ok,items=pcall(trash.list)
+      if not ok then return D.notify(tostring(items),vim.log.levels.ERROR) end
+      if #items==0 then return D.notify("ゴミ箱は空です") end
+      vim.ui.select(items,{prompt="復元するプロジェクト",format_item=function(item)
+        return item.title.." · "..vim.fs.basename(item.dir):sub(1,15)
+      end},function(item) if item then move(trash.restore,item) end end)
+    end,"プロジェクトを復元")
     map("i",M.capture)
     map("n",function()
       M.name(function(v)
