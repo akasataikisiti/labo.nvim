@@ -1,0 +1,22 @@
+local api=vim.api
+local function key(k)
+  api.nvim_feedkeys(api.nvim_replace_termcodes(k,true,false,true),"mx",false)
+end
+require("labo").setup({root=vim.fn.tempname(),models={{label="Test",id="test-model"}}})
+require("labo.store").create("test","demo")
+require("telescope").setup({})
+vim.cmd.Labo()
+key("<CR>")
+local w=api.nvim_get_current_win()
+key("\\m")
+assert(vim.wait(1000,function() return vim.bo.filetype=="TelescopePrompt" end))
+vim.wait(150)
+local action=require("telescope.actions")
+local b=api.nvim_get_current_buf()
+vim.ui.input=function() error("unexpected input") end
+local picker=require("telescope.actions.state").get_current_picker(b)
+picker:set_selection(picker:get_row(2))
+action.select_default(b)
+vim.wait(100)
+assert(vim.inspect(api.nvim_win_get_config(w).title):find("test%-model"))
+print("telescope PASS")

@@ -1,0 +1,136 @@
+local api,fn=vim.api,vim.fn
+local S=require("labo.store")
+local AI=require("labo.ai")
+local copied
+vim.g.clipboard={name="test",copy={["+"]=function(l) copied=l[1] end,["*"]=function() end},
+  paste={["+"]=function() return {{},"v"} end,["*"]=function() return {{},"v"} end}}
+local root=fn.tempname()
+local cwd=fn.getcwd()
+require("labo").setup({root=root,models={{label="Test",id="test-model"}}})
+local function key(k)
+  api.nvim_feedkeys(api.nvim_replace_termcodes(k,true,false,true),"mx",false)
+end
+local function set(i,text) api.nvim_buf_set_lines(0,i-1,i,false,{text}) end
+local function lines() return api.nvim_buf_get_lines(0,0,-1,false) end
+local result,input,args
+local system=vim.system
+vim.system=function(cmd,opts,cb)
+  if cmd[1]~="codex" then return system(cmd,opts,cb) end
+  args,input,result=cmd,opts.stdin,cb
+  return {kill=function() result({code=15}) end}
+end
+local function answer(text)
+  assert(AI.job)
+  result({code=0,stdout=text})
+  assert(vim.wait(500,function() return not AI.job end))
+end
+local choice=2
+vim.ui.select=function(items,_,cb) cb(items[choice],choice) end
+local names={"音の研究","sound"}
+vim.ui.input=function(_,cb) cb(table.remove(names,1)) end
+vim.cmd.Labo()
+key("n")
+local p=root.."/labs/sound"
+assert(fn.getcwd()==p,fn.getcwd())
+assert(fn.maparg("q","n")=="")
+set(4,"実験ディレクトリ: /tmp/work")
+set(7,"初回")
+key("ys")
+assert(fn.getreg('"')=="")
+key("<C-s>")
+assert(input and input:find("初回") and not input:find("/tmp/work"))
+answer("周波数とは")
+key("ys")
+assert(fn.getreg('"')=="/tmp/work" and copied=="/tmp/work")
+key("GVtb")
+assert(lines()[4]=="> 周波数とは",vim.inspect(lines()))
+set(2,"引用テスト")
+set(#lines(),"分岐の質問")
+assert(#S.load(p).a==1)
+key("<C-s>")
+assert(input:find("> 周波数とは"))
+answer("枝の答え")
+assert(fn.expand("%:t")==S.load(p).a[2].file)
+key("[")
+key("\\m")
+key("ta")
+set(#lines(),"本線の質問")
+key("<C-s>")
+assert(not input:find("枝の答え") and vim.tbl_contains(args,"test-model"))
+answer("本線の答え")
+key("{")
+assert(lines()[2]=="引用テスト")
+key("}")
+key("\\r")
+set(1,"整形")
+key("<CR>")
+assert(input:find("整形"))
+answer("整形済み")
+key("<CR>")
+assert(S.article(S.load(p),3).answer=="整形済み")
+key("te")
+key("n")
+set(1,"memo")
+key("<Esc>")
+key("tb")
+assert(lines()[1]=="## タイトル")
+key("q")
+key("<C-w>w")
+if lines()[1]~="memo" then
+  for _,w in ipairs(api.nvim_list_wins()) do
+    if api.nvim_buf_get_name(api.nvim_win_get_buf(w)):match("memo_1.md$") then api.nvim_set_current_win(w) end
+  end
+end
+assert(lines()[1]=="memo")
+vim.cmd("silent write")
+key("<BS>")
+key("d")
+assert(#S.memos(S.load(p))==0)
+key("q")
+key("ta")
+set(#lines(),"中断の質問")
+key("<C-s>")
+key("\\x")
+assert(vim.wait(500,function() return not AI.job end))
+assert(#S.load(p).a==4)
+key("]")
+key("<C-s>")
+key("<C-w>1")
+key("q")
+assert(fn.getcwd()==cwd)
+answer("バックグラウンド")
+assert(S.article(S.load(p),4).answer=="バックグラウンド")
+vim.cmd.Labo()
+key("X")
+assert(#S.list()==0 and #S.list(true)==1)
+choice=1
+key("U")
+assert(#S.list()==1)
+key("<CR>")
+key("<C-w>2")
+key("s")
+assert(lines()[3]:find("3 ") and lines()[4]:find("4 "))
+key("<CR>")
+key("tb")
+set(#lines(),"別のプロジェクトを開く")
+key("<C-s>")
+key("<C-w>1")
+names={"別件","another"}
+key("n")
+assert(fn.getcwd()==root.."/labs/another")
+local current=api.nvim_buf_get_name(0)
+answer("元のプロジェクトに保存")
+assert(S.article(S.load(p),5).answer=="元のプロジェクトに保存")
+assert(api.nvim_buf_get_name(0)==current and fn.getcwd()==root.."/labs/another")
+set(7,"競合")
+key("<C-s>")
+set(7,"送信後に変更")
+answer("競合保存しない")
+assert(S.article(S.load(root.."/labs/another"),1).answer=="")
+key("q")
+assert(lines()[7]=="送信後に変更")
+vim.cmd("silent write")
+key("<C-w>1")
+key("q")
+assert(fn.getcwd()==cwd)
+print("PASS")
