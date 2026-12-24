@@ -157,7 +157,19 @@ local function move(s,p,restore)
   focus(s,1)
 end
 
+local function navigation(s,i,map)
+  for n=1,4 do
+    map(tostring(n),function() focus(s,n) end)
+  end
+  map("5",function()
+    if s.w[5] then focus(s,5) else memos(s) end
+  end)
+  map("<Tab>",function() focus(s,i % #s.w + 1) end)
+  map("<S-Tab>",function() focus(s,(i-2) % #s.w + 1) end)
+end
+
 local function side(s,b,label)
+  navigation(s,5,function(k,f) V.map(b,k,f) end)
   s.zoom=nil
   s.side=label
   s.w[5]=V.window(b)
@@ -305,6 +317,7 @@ send=function(s,d,revision)
 end
 
 bind=function(s,i,map)
+  navigation(s,i,map)
   local function jump(n) return function() focus(s,n) end end
   map("+",function() s.zoom=s.zoom~=i and i or nil; V.layout(s) end)
   map("te",function()
@@ -316,9 +329,7 @@ bind=function(s,i,map)
     map("<Esc>",jump(4))
     return
   end
-  if i<=2 then
-    for _,n in ipairs({1,2,4}) do map(tostring(n),jump(n)) end
-    map("5",function() if s.w[5] then focus(s,5) else memos(s) end end)
+  if i<=3 then
     map("q",M.close)
   else
     map("<C-w>1",jump(1))
@@ -421,7 +432,6 @@ function M.open(models,prefix)
     end})
     vim.bo[b].modifiable=false
     if i==4 then attach(s,i,b)
-    elseif i==3 then api.nvim_win_set_config(s.w[i],{focusable=false})
     else bind(s,i,function(k,f) V.map(b,k,f) end) end
   end
   api.nvim_create_autocmd("VimResized",{group=s.group,callback=function() V.layout(s) end})
