@@ -1,5 +1,6 @@
 local uv,fn=vim.uv,vim.fn
 local M={}
+local Sessions=require("labo.sessions")
 M.init={"# やりたいこと","","参照URL:","実験ディレクトリ:","","## 最初の質問","","## 回答",""}
 local function dir(path)
   if not uv.fs_lstat(path) then assert(uv.fs_mkdir(path,448)) end
@@ -50,7 +51,10 @@ function M.load(path)
   local raw=M.read(path.."/project.json")
   local data=vim.json.decode(table.concat(raw,"\n"))
   validate(data)
-  return {path=path,name=data.name,a=data.articles,raw=raw}
+  local file=path.."/sessions.json"
+  local saved=uv.fs_lstat(file) and M.read(file) or nil
+  local sessions=saved and Sessions.validate(vim.json.decode(table.concat(saved,"\n"))) or Sessions.initial()
+  return {path=path,name=data.name,a=data.articles,raw=raw,sessions=sessions,sessionRaw=saved}
 end
 function M.list(trash)
   local base=trash and M.root.."/.trash/projects" or M.labs
@@ -74,6 +78,7 @@ function M.create(title,folder)
   dir(path.."/memo")
   dir(dir(path.."/articles").."/assets")
   fresh(path.."/articles/init.md",M.init)
+  fresh(path.."/sessions.json",{vim.json.encode(Sessions.initial())})
   fresh(path.."/project.json",{vim.json.encode(data)})
   return M.load(path)
 end
@@ -81,7 +86,18 @@ function M.file(p,id)
   return p.path.."/articles/"..p.a[id].file
 end
 function M.check(p)
-  assert(vim.deep_equal(p.raw,M.load(p.path).raw),"プロジェクトが変更されました。開き直してください")
+  local current=M.load(p.path)
+  assert(vim.deep_equal(p.sessionRaw,current.sessionRaw),"セッションが変更されました。開き直してください")
+  assert(vim.deep_equal(p.raw,current.raw),"プロジェクトが変更されました。開き直してください")
+end
+function M.saveSessions(p,d)
+  M.check(p)
+  local raw={vim.json.encode(d)}
+  local file=p.path.."/sessions.json"
+  local tmp=file.."."..uv.hrtime()
+  fresh(tmp,raw)
+  assert(uv.fs_rename(tmp,file))
+  p.sessions,p.sessionRaw=d,raw
 end
 function M.sources(p)
   M.check(p)

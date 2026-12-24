@@ -9,7 +9,7 @@ S.add(p,1,true,{"## 質問",question,"## 回答",""})
 local args,input,cwd
 vim.system=function(cmd,opts,cb)
   args,input,cwd=cmd,opts.stdin,opts.cwd
-  cb({code=0,stdout=vim.json.encode({type="item.completed",item={type="agent_message",text="ok"}})})
+  cb({code=0,stdout='{"type":"thread.started","thread_id":"00000000-0000-0000-0000-000000000001"}\n'..vim.json.encode({type="item.completed",item={type="agent_message",text="ok"}})})
   return {}
 end
 local function run(id,revision)
@@ -21,10 +21,10 @@ assert(cwd==src and vim.fn.isdirectory(src)==1)
 assert(vim.tbl_contains(args,"workspace-write") and vim.tbl_contains(args,"sandbox_workspace_write.network_access=true"))
 S.add(p,2,true,{"## 質問","続きを説明して","## 回答",""})
 run(3)
-assert(cwd~=src and vim.tbl_contains(args,"read-only") and not input:find("$youtube-learning",1,true))
+assert(cwd==p.path and vim.tbl_contains(args,"resume") and vim.tbl_contains(args,"read-only") and not input:find("$youtube-learning",1,true))
 run(2,"整形")
-assert(cwd~=src and vim.tbl_contains(args,"read-only"))
+assert(cwd==p.path and vim.tbl_contains(args,"resume") and vim.tbl_contains(args,"read-only"))
 AI.source_skill=nil
 run(2)
-assert(cwd~=src and vim.tbl_contains(args,"read-only"))
+assert(cwd==p.path and vim.tbl_contains(args,"resume") and vim.tbl_contains(args,"read-only"))
 print("sources PASS")

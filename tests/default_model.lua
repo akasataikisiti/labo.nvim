@@ -38,7 +38,7 @@ expect("low")
 local args
 vim.system=function(cmd,_,cb)
   args=cmd
-  cb({code=0,stdout=vim.json.encode({type="item.completed",item={type="agent_message",text="テスト"}})})
+  cb({code=0,stdout='{"type":"thread.started","thread_id":"00000000-0000-0000-0000-000000000001"}\n'..vim.json.encode({type="item.completed",item={type="agent_message",text="テスト"}})})
   return {}
 end
 api.nvim_buf_set_lines(0,6,7,false,{"テスト"})

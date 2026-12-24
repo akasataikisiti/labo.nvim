@@ -28,10 +28,12 @@ local function answer(text)
   assert(AI.job)
   assert(vim.tbl_contains(args,"--json"))
   local n=AI.job.revision and 999 or AI.job.id
+  local previous=AI.job.p.sessions.sessions[1].total or {}
   result({code=0,stdout=table.concat({
+    vim.json.encode({type="thread.started",thread_id="00000000-0000-0000-0000-000000000001"}),
     vim.json.encode({type="item.completed",item={type="agent_message",text="進捗"}}),
     vim.json.encode({type="item.completed",item={type="agent_message",text=text}}),
-    vim.json.encode({type="turn.completed",usage={input_tokens=n*100,output_tokens=n,cached_input_tokens=50}})
+    vim.json.encode({type="turn.completed",usage={input_tokens=(previous.input_tokens or 0)+n*100,output_tokens=(previous.output_tokens or 0)+n,cached_input_tokens=(previous.cached_input_tokens or 0)+50}})
   },"\n")})
   assert(vim.wait(500,function() return not AI.job end))
 end

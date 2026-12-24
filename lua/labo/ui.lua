@@ -1,5 +1,6 @@
 local api,fn=vim.api,vim.fn
 local S=require("labo.store")
+local Sessions=require("labo.sessions")
 local V=require("labo.view")
 local AI=require("labo.ai")
 local notify=require("labo.style").notify
@@ -141,7 +142,12 @@ show=function(s,p,id)
   if s.p and s.p.path~=p.path then s.model=s.default_model end
   if s.w[5] then closeSide(s) end
   S.check(p)
+  local d=p.sessions
+  local opening=not id
+  id=id or (p.a[d.last_article] and d.last_article or 1)
   edit(s,4,S.file(p,id))
+  s.session=not opening and d.articles[tostring(id)] or d.active_session
+  s.sessionRow=s.session
   s.p,s.id=p,id
   api.nvim_win_call(s.w[4],function() vim.cmd.lcd(fn.fnameescape(p.path)) end)
   tree(s)
@@ -155,7 +161,7 @@ projects=function(s,target)
     if target==p.path then pos=i end
   end
   V.list(s.w[1],#labels>0 and labels or {" n 新規プロジェクト"},pos)
-  if target and s.projects[pos] then show(s,s.projects[pos],1) end
+  if target and s.projects[pos] then show(s,s.projects[pos]) end
 end
 local function move(s,p,restore)
   safe(s)
@@ -280,9 +286,19 @@ local function commitAnswer(j,answer)
 end
 local function finish(j,answer,err)
   local s=state
-  if s then V.timer(s) end
+  if s then
+    -- A reopened Labo window has fresh project objects, even for the same job.
+    for _,p in ipairs(s.projects) do
+      if p.path==j.p.path then p.sessions,p.sessionRaw=j.p.sessions,j.p.sessionRaw end
+    end
+    V.timer(s)
+  end
+  if j.sessionError then notify(j.sessionError,vim.log.levels.WARN) end
   if err then return notify(err) end
   local lines=vim.split(answer,"\n",{plain=true})
+  if j.sessionError then
+    return V.popup("セッション未確認 · 未保存の回答をコピーしてください",lines)
+  end
   local function save()
     local ok,msg=pcall(commitAnswer,j,answer)
     if not ok then
@@ -319,7 +335,7 @@ local function finish(j,answer,err)
     tree(s)
     if s.id==j.source and not s.draft and not s.w[5] and api.nvim_get_current_win()==s.w[4]
       and not vim.bo.modified then
-      show(s,j.p,j.id)
+      show(s,s.p,j.id)
       if j.target>1 then api.nvim_win_set_cursor(s.w[4],{S.parse(j.lines).turns[j.target].start,0}) end
     end
   end
@@ -352,7 +368,7 @@ send=function(s,d,revision,target)
       api.nvim_buf_call(b,function() vim.cmd("silent write") end)
     end
   end
-  AI.run(p,id,s.model,revision,V.guard(finish),target)
+  AI.run(p,id,s.model,revision,V.guard(finish),target,s.session)
   AI.job.source=s.id
   V.timer(s)
 end
@@ -423,7 +439,7 @@ bind=function(s,i,map)
   end
   if i==1 then
     local function selected() return s.projects[row(s.w[1])] end
-    map("<CR>",function() if selected() then show(s,selected(),1) end end)
+    map("<CR>",function() if selected() then show(s,selected()) end end)
     map("n",function()
       safe(s)
       vim.ui.input({prompt="プロジェクト名: "},function(title)
@@ -453,12 +469,54 @@ bind=function(s,i,map)
       if id then show(s,s.p,id) end
     end)
   elseif i==3 then
-    local function toggleUsage()
-      s.usage=not s.usage
+    local function cycle(step)
+      s.page=((s.page or 0)+step)%3
+      s.sessionRow=s.session
       V.status(s)
     end
-    map("[",toggleUsage)
-    map("]",toggleUsage)
+    map("[",function() cycle(-1) end)
+    map("]",function() cycle(1) end)
+    local function action(key,run)
+      map(key,function()
+        if s.page~=2 or not s.p then return end
+        assert(not AI.job,"回答を待ってください")
+        S.check(s.p)
+        run(s.p,row(s.w[3]))
+      end)
+    end
+    action("<CR>",function(p,n)
+      Sessions.select(p,n)
+      s.session,s.sessionRow=n,n
+      V.status(s)
+    end)
+    for _,key in ipairs({"n","f","r"}) do
+      action(key,function(p,n)
+        local v=p.sessions.sessions[n]
+        if key=="f" then assert(v.codex_id,"分岐元に先に質問してください") end
+        local label=key=="r" and "名前変更" or key=="f" and (v.name.." から分岐") or "新規セッション"
+        vim.ui.input({prompt=label..": ",default=key=="r" and v.name or nil},V.guard(function(name)
+          if state~=s or s.p~=p or AI.job or not name or vim.trim(name)=="" then return end
+          if key=="r" then
+            Sessions.rename(p,n,name)
+            s.sessionRow=n
+          else
+            Sessions.create(p,name,key=="f" and n or nil)
+            s.session=p.sessions.active_session
+            s.sessionRow=s.session
+          end
+          V.status(s)
+        end))
+      end)
+    end
+    for _,key in ipairs({"yi","yc"}) do
+      action(key,function(p,n)
+        local command,id=Sessions.command(p,n)
+        local text=key=="yc" and command or id
+        fn.setreg('"',text)
+        if fn.has("clipboard")==1 then fn.setreg("+",text) end
+        notify(key=="yc" and "再開コマンドをコピーしました" or "セッション ID をコピーしました")
+      end)
+    end
   elseif i==4 then
     map("tc",function() openInOrigin(s) end)
     for _,k in ipairs({"[","]","{","}"}) do

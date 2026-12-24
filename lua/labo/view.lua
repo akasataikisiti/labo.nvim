@@ -62,14 +62,39 @@ end
 function V.status(s)
   articleFrame(s)
   if not api.nvim_win_is_valid(s.w[3]) then return end
-  if s.usage then
+  local sessions=s.p and s.p.sessions.sessions
+  local w=s.w[3]
+  vim.wo[w].cursorline=s.page==2
+  if s.page==2 then
+    local lines={}
+    for n,v in ipairs(sessions or {}) do
+      local pending=not v.codex_id and (v.parent and " (分岐待ち)" or " (未送信)") or ""
+      lines[n]=(n==s.session and "● " or "  ")..v.name..pending
+    end
+    D.frame(w,"3 セッション","[ ] 切替  H 操作",api.nvim_get_current_win()==w)
+    local pos=s.sessionRow or api.nvim_win_get_cursor(w)[1]
+    s.sessionRow=nil
+    return V.list(w,sessions and lines or {"プロジェクト未選択"},pos)
+  end
+  if s.page==1 then
     local a=s.p and s.p.a[s.id]
     local u=a and a.usage
     local lines={a and "記録なし" or "記事未選択"}
     if type(u)=="table" and type(u.input_tokens)=="number" and type(u.output_tokens)=="number" then
       lines={"入力  "..u.input_tokens,"出力  "..u.output_tokens,"合計  "..(u.input_tokens+u.output_tokens)}
+      if u.cached_input_tokens then
+        table.insert(lines,"キャッシュ  "..u.cached_input_tokens)
+        table.insert(lines,"未キャッシュ  "..(u.input_tokens-u.cached_input_tokens))
+      end
     end
-    D.frame(s.w[3],"3 トークン"..(a and " #"..s.id or ""),"[ ] AI 設定",api.nvim_get_current_win()==s.w[3])
+    local total=sessions and sessions[s.session].total
+    if total then
+      table.insert(lines,"会話累計 (CLI)")
+      table.insert(lines,"入力  "..total.input_tokens)
+      table.insert(lines,"出力  "..total.output_tokens)
+      if total.cached_input_tokens then table.insert(lines,"キャッシュ  "..total.cached_input_tokens) end
+    end
+    D.frame(s.w[3],"3 初回推定"..(a and " #"..s.id or ""),"[ ] 切替",api.nvim_get_current_win()==s.w[3])
     return V.list(s.w[3],lines)
   end
   s.defaults=s.defaults or defaults()
@@ -80,12 +105,13 @@ function V.status(s)
   local lines={m.id or d.model or "Codex の既定",
     "推論  "..(m.effort or d.model_reasoning_effort or "既定"),
     "速度  "..(tier or "既定")}
+  if sessions then table.insert(lines,"会話  "..sessions[s.session].name) end
   local j=AI.job
   if j and j.model~=s.model then
     table.insert(lines,"処理中の設定")
     table.insert(lines,modelName(j.model))
   end
-  D.frame(s.w[3],"3 AI 設定","[ ] トークン",api.nvim_get_current_win()==s.w[3])
+  D.frame(s.w[3],"3 AI 設定","[ ] 切替",api.nvim_get_current_win()==s.w[3])
   V.list(s.w[3],lines)
 end
 function V.timer(s)
@@ -129,7 +155,9 @@ function V.help(s,i)
   local actions={
     {"n             新規プロジェクト","Enter         開く","X             ゴミ箱へ移動","U             復元"},
     {"Enter         選択した記事を開く","s             作成順・親子順の切替"},
-    {"[ / ]         AI 設定・記事作成時のトークン数","モデルの変更はパネル4で "..prefix.."m"},
+    {"[ / ]         AI 設定・記事作成時のトークン数・セッション",
+     "セッション一覧で j/k 選択、Enter 切替","n 新規    f 最新状態から分岐    r 名前変更",
+     "yi ID をコピー    yc CLI 再開コマンドをコピー","モデルの変更はパネル4で "..prefix.."m"},
     {"[ / ]         親記事・本線の続き","{ / }         前・次の兄弟記事",
      "ta / tb       本線・分岐の下書き（選択中は引用）","Ctrl+s        保存して質問を送信",
      "tc            Labo を閉じて元のタブで記事を開く",
