@@ -50,6 +50,26 @@ function M.close()
   dispose(state)
 end
 
+local function openInOrigin(s)
+  if not s.p then return notify("記事を開いてください") end
+  local origin=s.origin
+  if not api.nvim_win_is_valid(origin) then return notify("元のウィンドウが閉じられています") end
+  local b=api.nvim_win_get_buf(s.w[4])
+  assert(api.nvim_buf_get_name(b)==S.file(s.p,s.id),"現在の記事を確認してください")
+  safe(s)
+  local pos=api.nvim_win_get_cursor(s.w[4])
+  local old=api.nvim_win_get_buf(origin)
+  -- Let BufWinLeave remove Labo's local maps before displaying the article again.
+  dispose(s)
+  if vim.bo[old].modified or vim.bo[old].buftype~="" or vim.wo[origin].winfixbuf then
+    vim.cmd("belowright split")
+    origin=api.nvim_get_current_win()
+  end
+  vim.bo[b].buflisted=true
+  api.nvim_win_set_buf(origin,b)
+  api.nvim_win_set_cursor(origin,pos)
+end
+
 local function tree(s,selected)
   local p=s.p
   local labels={}
@@ -369,6 +389,7 @@ bind=function(s,i,map)
       if id then show(s,s.p,id) end
     end)
   elseif i==4 then
+    map("tc",function() openInOrigin(s) end)
     for _,k in ipairs({"[","]","{","}"}) do
       map(k,function()
         if not s.p then return end
