@@ -37,6 +37,7 @@ local function closeSide(s)
 end
 local function dispose(s)
   state=nil
+  if s.help and api.nvim_win_is_valid(s.help) then api.nvim_win_close(s.help,true) end
   if s.hiddenMemo and api.nvim_win_is_valid(s.hiddenMemo) then api.nvim_win_close(s.hiddenMemo,true) end
   if s.timer then s.timer:close(); s.timer=nil end
   api.nvim_del_augroup_by_id(s.group)
@@ -418,6 +419,13 @@ bind=function(s,i,map)
       end)
     end)
   end
+end
+
+function M.toggle(models,prefix)
+  if not state then return M.open(models,prefix) end
+  local ok,err=pcall(safe,state)
+  if not ok then return notify(tostring(err):gsub("^.-:%d+: ",""),vim.log.levels.WARN) end
+  dispose(state)
 end
 
 function M.open(models,prefix)

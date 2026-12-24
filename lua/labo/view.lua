@@ -143,6 +143,7 @@ function V.help(s,i)
   local w=api.nvim_open_win(b,true,{relative="editor",style="minimal",border="rounded",
     width=width,height=height,row=math.floor((vim.o.lines-height-2)/2),
     col=math.floor((vim.o.columns-width-2)/2),zindex=90})
+  s.help=w
   D.frame(w,names[panel].." · キー一覧","H / q / Esc  閉じる")
   for _,key in ipairs({"H","q","<Esc>"}) do
     V.map(b,key,function() api.nvim_win_close(w,true) end)
