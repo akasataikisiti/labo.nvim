@@ -11,6 +11,7 @@ function M.setup(opts)
       "labo: default_model.effort は空でない文字列を指定してください")
   end
   require("labo.store").setup(opts.root)
+  require("labo.ai").source_skill=opts.source_skill
   vim.api.nvim_create_user_command("Labo",function()
     require("labo.ui").toggle(opts.models or {},prefix,default)
   end,{desc="Labo を開く・閉じる"})

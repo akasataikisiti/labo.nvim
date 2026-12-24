@@ -83,6 +83,10 @@ end
 function M.check(p)
   assert(vim.deep_equal(p.raw,M.load(p.path).raw),"プロジェクトが変更されました。開き直してください")
 end
+function M.sources(p)
+  M.check(p)
+  return dir(p.path.."/sources")
+end
 function M.recordUsage(p,id,usage)
   if p.a[id].usage then return end
   M.check(p)

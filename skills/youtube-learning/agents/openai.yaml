@@ -1,0 +1,7 @@
+interface:
+  display_name: "YouTube 学習資料"
+  short_description: "YouTubeの字幕を要約し、指定した区間の画面を確認する"
+  default_prompt: "Use $youtube-learning to summarize this video from its captions with timestamps."
+
+policy:
+  allow_implicit_invocation: false
