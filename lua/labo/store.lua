@@ -123,22 +123,64 @@ function M.add(p,parent,main,lines)
   return id
 end
 
--- Parse only the template prefix. The answer may contain arbitrary headings.
+-- Ordinary Markdown headings in an answer do not delimit turns.
 local fields={["# やりたいこと"]="goal",["## 質問"]="question",["## 最初の質問"]="question",
-  ["## タイトル"]="title",["## 引用"]="quote",["## 回答"]="answer"}
+  ["## タイトル"]="title",["## 引用"]="quote",["## 回答"]="answer",["## 回答 1"]="answer"}
+local marker=" <!-- labo:turn -->"
+function M.heading(role,n)
+  return "## "..role.." "..n..(n>1 and marker or "")
+end
+
+function M.body(text)
+  local lines=vim.split(text,"\n",{plain=true})
+  for i,line in ipairs(lines) do
+    if vim.endswith(line,marker) then lines[i]=" "..line end
+  end
+  return lines
+end
+
 function M.parse(lines)
-  local parts={goal={},question={},title={},quote={},answer={}}
+  local parts={goal={},question={},title={},quote={}}
   local key="goal"
-  local result={}
+  local result={turns={},answer=""}
   for i,l in ipairs(lines) do
-    if key~="answer" and fields[l] and (key~="question" or fields[l]=="answer") then
+    if fields[l] and (key~="question" or fields[l]=="answer") then
       key=fields[l]
-      if key=="answer" then result.start=i end
+      if key=="answer" then result.start=i; break end
     elseif key=="goal" and l:match("^実験ディレクトリ:") then
       result.work=vim.trim(l:match(":(.*)"))
     else table.insert(parts[key],l) end
   end
   for k,v in pairs(parts) do result[k]=vim.trim(table.concat(v,"\n")) end
+  if not result.start then return result end
+
+  local turns=result.turns
+  local turn={question=result.question,start=result.start}
+  turns[1]=turn
+  local function finish(last)
+    turn.stop=last
+    turn.answer=vim.trim(table.concat(lines,"\n",turn.start+1,last))
+  end
+  local reply
+  for i=result.start+1,#lines do
+    local line=lines[i]
+    if vim.startswith(line,"## ") and vim.endswith(line,marker) then
+      local n=#turns+1
+      if not reply and line==M.heading("返信",n) then
+        finish(i-1)
+        reply=i
+      elseif reply and line==M.heading("回答",n) then
+        turn={question=vim.trim(table.concat(lines,"\n",reply+1,i-1)),start=i}
+        turns[n]=turn
+        reply=nil
+      else
+        result.invalid=true
+      end
+    end
+  end
+  if reply then result.invalid=true end
+  finish(#lines)
+  result.answer=turn.answer
   return result
 end
 function M.article(p,id)

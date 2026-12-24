@@ -272,8 +272,10 @@ local function commitAnswer(j,answer)
   local b=fn.bufadd(file)
   fn.bufload(b)
   assert(not vim.bo[b].modified and vim.deep_equal(j.lines,api.nvim_buf_get_lines(b,0,-1,false)),"編集中の記事です")
-  local start=assert(S.parse(j.lines).start)
-  api.nvim_buf_set_lines(b,start,-1,false,vim.list_extend({""},vim.split(answer,"\n",{plain=true})))
+  local turn=assert(S.parse(j.lines).turns[j.target])
+  local replacement=vim.list_extend({S.heading("回答",j.target),""},S.body(answer))
+  if turn.stop<#j.lines then table.insert(replacement,"") end
+  api.nvim_buf_set_lines(b,turn.start-1,turn.stop,false,replacement)
   api.nvim_buf_call(b,function() vim.cmd("silent write") end)
 end
 local function finish(j,answer,err)
@@ -298,10 +300,10 @@ local function finish(j,answer,err)
     if not s or s.p~=j.p or s.id~=j.id then
       return V.popup("別の記事の修正案 · "..j.p.name.." #"..j.id.." · コピー用",lines)
     end
-    return V.popup("回答の修正案",lines,save)
+    return V.popup("回答 "..j.target.." の修正案",lines,save)
   end
   if not save() then return end
-  if j.usage then
+  if j.usage and j.target==1 then
     local ok,msg=pcall(S.recordUsage,j.p,j.id,j.usage)
     if not ok then
       notify("回答は保存済みです。トークン数の記録に失敗しました: "..tostring(msg),vim.log.levels.WARN)
@@ -316,10 +318,13 @@ local function finish(j,answer,err)
     V.status(s)
     tree(s)
     if s.id==j.source and not s.draft and not s.w[5] and api.nvim_get_current_win()==s.w[4]
-      and not vim.bo.modified then show(s,j.p,j.id) end
+      and not vim.bo.modified then
+      show(s,j.p,j.id)
+      if j.target>1 then api.nvim_win_set_cursor(s.w[4],{S.parse(j.lines).turns[j.target].start,0}) end
+    end
   end
 end
-send=function(s,d,revision)
+send=function(s,d,revision,target)
   local p,id=s.p,s.id
   if not p then return end
   if AI.job then return notify("処理中 · "..AI.job.p.name.." #"..AI.job.id) end
@@ -327,6 +332,7 @@ send=function(s,d,revision)
   local b=d and d.b or api.nvim_win_get_buf(s.w[4])
   local lines=api.nvim_buf_get_lines(b,0,-1,false)
   local doc=S.parse(lines)
+  assert(not doc.invalid,"会話の区切りを確認してください")
   assert(doc.question~="","質問を入力してください")
   if d then
     clean(s.w[4])
@@ -339,15 +345,61 @@ send=function(s,d,revision)
     assert(doc.start,"## 回答 が必要です")
     if revision then
       clean(s.w[4])
-      assert(doc.answer~="","回答がありません")
+      assert(doc.turns[target] and doc.turns[target].answer~="","指定された回答がありません")
     else
-      assert(doc.answer=="","回答済みです。修正を使用してください")
+      assert(doc.turns[#doc.turns].question~="","返信を入力してください")
+      assert(doc.answer=="","回答済みです。返信または修正を使用してください")
       api.nvim_buf_call(b,function() vim.cmd("silent write") end)
     end
   end
-  AI.run(p,id,s.model,revision,V.guard(finish))
+  AI.run(p,id,s.model,revision,V.guard(finish),target)
   AI.job.source=s.id
   V.timer(s)
+end
+
+local function revisionTarget(text,last)
+  local prefix=text:match("^回答%s*") or text:match("^解答%s*")
+  if not prefix then return last,text end
+  local body=text:sub(#prefix+1)
+  local digits=fn.matchstr(body,[[^[0-9０-９]\+]])
+  if digits=="" then return last,text end
+  local rest=vim.trim(body:sub(#digits+1)):gsub("^について","")
+  rest=vim.trim(rest):gsub("^：",""):gsub("^、",""):gsub("^[:, ]+","")
+  return tonumber(fn.tr(digits,"０１２３４５６７８９","0123456789")),vim.trim(rest)
+end
+
+local function conversation(s,revise)
+  if not s.p then return end
+  if AI.job then return notify("処理中 · "..AI.job.p.name.." #"..AI.job.id) end
+  local p,id,b=s.p,s.id,api.nvim_win_get_buf(s.w[4])
+  clean(s.w[4])
+  local original=api.nvim_buf_get_lines(b,0,-1,false)
+  local doc=S.parse(original)
+  assert(not doc.invalid,"会話の区切りを確認してください")
+  assert(doc.answer~="","回答待ちです。Ctrl+s で送信してください")
+  local n=#doc.turns
+  local title=revise and ("回答 "..n.." を修正 · 指定例「回答1について …」") or ("回答 "..n.." に返信")
+  V.popup(title,nil,function(text)
+    assert(state==s and p==s.p and id==s.id and not AI.job,"記事または処理状況が変わりました")
+    clean(s.w[4])
+    S.check(p)
+    assert(api.nvim_win_get_buf(s.w[4])==b and vim.deep_equal(original,S.read(S.file(p,id)))
+      and vim.deep_equal(original,api.nvim_buf_get_lines(b,0,-1,false)),"記事が変更されました")
+    if revise then
+      local target,instruction=revisionTarget(text,n)
+      if not doc.turns[target] or instruction=="" then
+        notify("回答1〜"..n.." の番号と修正内容を確認してください",vim.log.levels.WARN)
+        return false
+      end
+      send(s,nil,instruction,target)
+    else
+      local tail=vim.list_extend({"",S.heading("返信",n+1),""},S.body(text))
+      vim.list_extend(tail,{"",S.heading("回答",n+1),""})
+      if n==1 then api.nvim_buf_set_lines(b,doc.start-1,doc.start,false,{S.heading("回答",1)}) end
+      api.nvim_buf_set_lines(b,-1,-1,false,tail)
+      send(s)
+    end
+  end)
 end
 
 bind=function(s,i,map)
@@ -448,16 +500,8 @@ bind=function(s,i,map)
     if s.prefix=="s" then map("s","<Nop>") end
     map(s.prefix.."m",function() V.models(s) end)
     map(s.prefix.."x",AI.stop)
-    map(s.prefix.."r",function()
-      if not s.p or AI.job then return end
-      clean(s.w[4])
-      assert(S.article(s.p,s.id).answer~="","回答がありません")
-      local p,id=s.p,s.id
-      V.popup("回答をどう修正しますか？",nil,function(text)
-        assert(state==s and p==s.p and id==s.id,"記事が切り替わりました")
-        send(s,nil,text)
-      end)
-    end)
+    map(s.prefix.."a",function() conversation(s,false) end)
+    map(s.prefix.."r",function() conversation(s,true) end)
   end
 end
 

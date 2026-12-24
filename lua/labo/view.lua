@@ -134,7 +134,9 @@ function V.help(s,i)
      "ta / tb       本線・分岐の下書き（選択中は引用）","Ctrl+s        保存して質問を送信",
      "tc            Labo を閉じて元のタブで記事を開く",
      "ys            実験ディレクトリをコピー","Ctrl+w 1 / 2  プロジェクト・記事ツリー",
-     prefix.."m  モデル選択    "..prefix.."r  回答修正    "..prefix.."x  生成中断"},
+     prefix.."a            同じ記事で返信",
+     prefix.."r            回答修正（例「回答3について …」）",
+     prefix.."m  モデル選択    "..prefix.."x  生成中断"},
     {"n             新しいメモ","Enter         編集","d             完全削除（確認あり）",
      "q / BS        メモを閉じる","Esc           記事に移動"},
     {":w            メモを保存","BS            メモ一覧へ","Esc           記事に移動"},
@@ -174,7 +176,7 @@ function V.popup(title,lines,accept)
     V.map(b,"<CR>",function()
       local text=vim.trim(table.concat(api.nvim_buf_get_lines(b,0,-1,false),"\n"))
       if text=="" then return end
-      accept(text)
+      if accept(text)==false then return end
       close()
     end)
   end
