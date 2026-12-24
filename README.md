@@ -30,7 +30,7 @@ return {
 
 ## 個人設定を変えずに試す
 
-このリポジトリの直下で以下を実行すると、通常の Neovim 設定を読み込まずに起動できます。この場合はモデル選択に標準の選択画面を使います。保存先は通常の `~/labo_wiki/labs/` です。
+このリポジトリの直下で以下を実行すると、通常の Neovim 設定を読み込まずに起動できます。Telescope がない場合、`H` は `j` / `k` で選んで `Enter` で実行できる一覧を開き、モデル選択には標準の選択画面を使います。記事検索には Telescope が必要です。保存先は通常の `~/labo_wiki/labs/` です。
 
 ```sh
 nvim --clean --cmd 'set rtp^=.' -c 'lua require("labo").setup()' -c Labo
@@ -51,7 +51,7 @@ nvim --clean --cmd 'set rtp^=.' -c 'lua require("labo").setup()' -c Labo
 
 | 場所 | キー |
 |---|---|
-| 全パネル（ノーマルモード） | `H` で現在のキー一覧を表示。`H` / `q` / `Esc` で閉じる |
+| 全パネル（ノーマルモード） | `H` で操作を検索。`Enter` で実行、`Esc` でキャンセル |
 | 全パネル（ノーマルモード） | `1` プロジェクト、`2` ツリー、`3` AI 設定、`4` 本文、`5` メモまたは編集中の下書き |
 | 全パネル（ノーマルモード） | `Tab` は次、`Shift+Tab` は前。表示中のパネルを番号順に循環 |
 | パネル1〜4 | `sf` プロジェクト内の記事タイトル検索、`sg` 全文検索 |
@@ -71,6 +71,14 @@ nvim --clean --cmd 'set rtp^=.' -c 'lua require("labo").setup()' -c Labo
 | 各パネル | `+` 拡大・復帰 |
 
 `default_model` は起動時とプロジェクト切替時に適用します。省略すると Codex の既定を使います。`sm` で変更しても、同じプロジェクト内では選択を維持します。
+
+## ヘルプから操作を実行する
+
+ノーマルモードで `H` を押すと、現在のパネルの操作が Telescope に並びます。英語の説明やキーを入力すると、その場で候補が絞られます。たとえば本文で `H` → `model` → `Enter` と入力するとモデル選択が開き、`branch` で検索して確定すると分岐の下書きが開きます。
+
+キーは設定した `prefix` を含めて表示します。大文字・小文字まで一致するキーを優先するので、`sG` と入力すると全プロジェクトの全文検索が先頭に出ます。
+
+`Ctrl+n` / `Ctrl+p` で候補を移動し、`Enter` で実行します。`Esc` で何も実行せず元のパネルに戻ります。削除や変更済みの下書きの破棄には、キーで直接操作したときと同じ確認が出ます。パネル3のセッション操作はセッション一覧で、メモの保存はメモ編集中に表示します。
 
 ## 記事を検索する
 
@@ -154,4 +162,4 @@ nvim --clean --headless --cmd 'set rtp^=.' -l tests/minimal.lua
 nvim --clean --headless --cmd 'set rtp^=.' -l tests/sessions.lua
 ```
 
-`tests/telescope.lua` の実行時は Telescope と plenary のディレクトリも runtimepath に追加してください。
+`tests/telescope.lua` と `tests/telescope_help.lua` の実行時は Telescope と plenary のディレクトリも runtimepath に追加してください。

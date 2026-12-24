@@ -144,60 +144,112 @@ function V.layout(s)
   V.status(s)
 end
 
-function V.help(s,i)
-  local panel=i
-  if i==5 then
-    if s.draft then panel=7
-    elseif vim.bo.buftype=="" then panel=6 end
-  end
-  local names={"1 プロジェクト","2 記事ツリー","3 AI 設定","4 記事","5 メモ一覧","5 メモ編集","5 下書き"}
-  local prefix=vim.fn.keytrans(api.nvim_replace_termcodes(s.prefix,true,true,true))
-  local actions={
-    {"n             新規プロジェクト","Enter         開く","X             ゴミ箱へ移動","U             復元"},
-    {"Enter         選択した記事を開く","s             作成順・親子順の切替"},
-    {"[ / ]         AI 設定・記事作成時のトークン数・セッション",
-     "セッション一覧で j/k 選択、Enter 切替","n 新規    f 最新状態から分岐    r 名前変更",
-     "yi ID をコピー    yc CLI 再開コマンドをコピー","モデルの変更はパネル4で "..prefix.."m"},
-    {"[ / ]         親記事・本線の続き","{ / }         前・次の兄弟記事",
-     "ta / tb       本線・分岐の下書き（選択中は引用）","Ctrl+s        保存して質問を送信",
-     "tc            Labo を閉じて元のタブで記事を開く",
-     "yi / yc       セッション ID/ CLI 再開コマンドをコピー",
-     "ys            実験ディレクトリをコピー","Ctrl+w 1 / 2  プロジェクト・記事ツリー",
-     prefix.."a            同じ記事で返信",
-     prefix.."r            回答修正（例「回答3について …」）",
-     prefix.."m  モデル選択    "..prefix.."x  生成中断"},
-    {"n             新しいメモ","Enter         編集","d             完全削除（確認あり）",
-     "q / BS        メモを閉じる","Esc           記事に移動"},
-    {":w            メモを保存","BS            メモ一覧へ","Esc           記事に移動"},
-    {"Ctrl+s        子記事を作成して送信","q             下書きを閉じる（変更時は確認）"},
-  }
-  local lines=actions[panel]
-  if AI.source_skill and (panel==4 or panel==7) then
-    table.insert(lines,"挿入時 $      質問先頭でスキル補完（Ctrl+n → Ctrl+y）")
-    if panel==4 then table.insert(lines,"              返信でも使用可。Ctrl+e で取消") end
-  end
-  if i<=4 then
-    table.insert(lines,prefix.."f / "..prefix.."g       記事タイトル / 全文検索")
-    table.insert(lines,prefix.."F / "..prefix.."G       全プロジェクトで同じ検索")
-  end
-  if i<=3 then table.insert(lines,"q             Labo を閉じる") end
-  if panel~=7 then
-    table.insert(lines,"te            メモ開閉")
-    table.insert(lines,"+             拡大・復帰")
-  end
-  vim.list_extend(lines,{"","1〜5           パネル移動","Tab / S-Tab   次・前のパネル","H             このキー一覧"})
+local keyNames={
+  ["<CR>"]="Enter",["<Esc>"]="Esc",["<BS>"]="BS",["<Tab>"]="Tab",["<S-Tab>"]="Shift+Tab",
+  ["<C-s>"]="Ctrl+s",["<C-w>1"]="Ctrl+w 1",["<C-w>2"]="Ctrl+w 2",
+}
+local function keyName(key)
+  return keyNames[key] or vim.fn.keytrans(api.nvim_replace_termcodes(key,true,true,true))
+end
+
+-- :Labo can also be invoked while help has focus.
+local function trackHelp(s,b,close)
+  s.closeHelp=close
+  api.nvim_create_autocmd("BufWipeout",{group=s.group,buffer=b,once=true,callback=function()
+    s.closeHelp=nil
+  end})
+end
+
+local function helpList(s,title,entries,choose)
+  local lines=vim.tbl_map(function(e) return e.display end,entries)
   local b=V.buffer(lines)
   vim.bo[b].modifiable=false
-  local width=math.min(60,math.max(1,vim.o.columns-6))
+  local width=math.min(64,math.max(1,vim.o.columns-6))
   local height=math.min(#lines,math.max(1,vim.o.lines-6))
   local w=api.nvim_open_win(b,true,{relative="editor",style="minimal",border="rounded",
     width=width,height=height,row=math.floor((vim.o.lines-height-2)/2),
     col=math.floor((vim.o.columns-width-2)/2),zindex=90})
-  s.help=w
-  D.frame(w,names[panel].." · キー一覧","H / q / Esc  閉じる")
-  for _,key in ipairs({"H","q","<Esc>"}) do
-    V.map(b,key,function() api.nvim_win_close(w,true) end)
+  vim.wo[w].cursorline=true
+  D.frame(w,title,"Enter run  H / q / Esc close")
+  local function close() api.nvim_win_close(w,true) end
+  trackHelp(s,b,close)
+  for _,key in ipairs({"H","q","<Esc>"}) do V.map(b,key,close) end
+  V.map(b,"<CR>",function()
+    local entry=entries[api.nvim_win_get_cursor(w)[1]]
+    close()
+    choose(entry)
+  end)
+end
+
+function V.help(s,i,items)
+  local origin,buf=api.nvim_get_current_win(),api.nvim_get_current_buf()
+  local names={"1 Projects","2 Article tree","3 AI settings","4 Article","5 Memos"}
+  if i==3 and s.page==1 then names[i]="3 Token usage"
+  elseif i==3 and s.page==2 then names[i]="3 Sessions"
+  elseif i==5 and s.draft then names[i]="5 Draft"
+  elseif i==5 and vim.bo.buftype=="" then names[i]="5 Edit memo" end
+  local title="Labo Help · "..names[i]
+  local entries={}
+  for _,item in ipairs(items) do
+    if not item.visible or item.visible() then
+      local keys=vim.tbl_map(keyName,item.keys)
+      local desc=type(item.desc)=="function" and item.desc() or item.desc
+      local text=("%-12s  %s"):format(table.concat(keys," / "),desc)
+      table.insert(entries,{display=text,ordinal=text,keys=keys,value=item})
+    end
   end
+  local function choose(entry)
+    if api.nvim_get_current_win()~=origin or api.nvim_get_current_buf()~=buf then return end
+    V.guard(entry.value.run)()
+  end
+  local ok,pickers=pcall(require,"telescope.pickers")
+  if not ok then return helpList(s,title,entries,choose) end
+  local actions=require("telescope.actions")
+  local opts=require("telescope.themes").get_dropdown({
+    previewer=false,initial_mode="insert",cache_picker=false,results_title="Enter to run · Esc to cancel",
+  })
+  local sorter=require("telescope.config").values.generic_sorter(opts)
+  local score=sorter.scoring_function
+  function sorter:scoring_function(prompt,line,entry,...)
+    -- Exact shortcuts win even with a case-insensitive sorter (sg vs sG).
+    if vim.tbl_contains(entry.keys,prompt) then return 0 end
+    return score(self,prompt,line,entry,...)
+  end
+  pickers.new(opts,{
+    prompt_title=title,
+    finder=require("telescope.finders").new_table({results=entries,entry_maker=function(e) return e end}),
+    sorter=sorter,
+    attach_mappings=function(b,map)
+      local state=require("telescope.actions.state")
+      local picker=state.get_current_picker(b)
+      trackHelp(s,b,function() actions.close(b) end)
+      local function accept()
+        local entry=picker:get_selection()
+        if not entry then return end
+        actions.close(b)
+        -- Let Telescope leave insert mode before opening another picker or prompt.
+        vim.schedule(function() choose(entry) end)
+      end
+      -- Enter can arrive before Telescope has filtered the last keystroke.
+      local shown,pending
+      picker:register_completion_callback(function()
+        shown=state.get_current_line()
+        if pending==shown and picker:_get_prompt()==shown then accept() end
+        pending=nil
+      end)
+      local function select()
+        local query=picker:_get_prompt()
+        if query==shown then accept() else pending=query end
+      end
+      for _,action in ipairs({actions.select_default,actions.select_horizontal,actions.select_vertical,actions.select_tab}) do
+        action:replace(select)
+      end
+      map({"i","n"},"<Esc>",actions.close)
+      map("n","H",actions.close)
+      map("n","q",actions.close)
+      return true
+    end,
+  }):find()
 end
 
 function V.popup(title,lines,accept)

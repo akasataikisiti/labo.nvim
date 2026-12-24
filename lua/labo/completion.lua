@@ -1,7 +1,8 @@
 local api,fn=vim.api,vim.fn
 local M={}
 
-local function atStart(s,b,line)
+local function atStart(s,b,line,col)
+  if not api.nvim_get_current_line():sub(1,col):match("^%s*$") then return false end
   local reply=b==s.reply
   if not reply and not (s.draft and s.draft.b==b)
     and not (s.p and b==api.nvim_win_get_buf(s.w[4])) then return false end
@@ -18,6 +19,15 @@ local function atStart(s,b,line)
     i=i-1
   end
   return reply
+end
+
+function M.start(s)
+  local line,col=unpack(api.nvim_win_get_cursor(0))
+  if not atStart(s,api.nvim_get_current_buf(),line,col) then
+    return require("labo.style").notify("質問の先頭にカーソルを移動してください")
+  end
+  -- Trigger the same InsertCharPre completion as typing a literal $.
+  api.nvim_feedkeys("i$","n",false)
 end
 
 local function offer(b,col,skill)
@@ -47,7 +57,7 @@ function M.setup(s,skill)
     if vim.v.char~="$" then return end
     local b=ev.buf
     local line,col=unpack(api.nvim_win_get_cursor(0))
-    if not api.nvim_get_current_line():sub(1,col):match("^%s*$") or not atStart(s,b,line) then return end
+    if not atStart(s,b,line,col) then return end
     vim.schedule(function()
       if fn.mode()~="i" or api.nvim_get_current_buf()~=b or fn.line(".")~=line
         or fn.col(".")~=col+2 or api.nvim_get_current_line():sub(col+1,col+1)~="$" then return end
