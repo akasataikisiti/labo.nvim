@@ -18,6 +18,7 @@ return {
     opts = {
       prefix = "s",
       root = "~/labo_wiki",
+      default_model = { id = "gpt-6.3-astra", effort = "low" },
       models = {
         { label = "要約用", id = "gpt-6.3-astra", effort = "low" },
         { label = "詳しい解説用", id = "gpt-6.3-astra", effort = "medium" },
@@ -63,6 +64,8 @@ nvim --clean --cmd 'set rtp^=.' -c 'lua require("labo").setup()' -c Labo
 | 修正 | 入力窓で指示を書き `Esc` → `Enter` で送信。修正案で `Enter` 採用、`q` キャンセル |
 | メモ | `te` 開閉、`n` 新規、`Enter` 編集、`:w` 保存、`BS` 一覧、`d` 完全削除、`Esc` 本文 |
 | 各パネル | `+` 拡大・復帰 |
+
+`default_model` は起動時とプロジェクト切替時に適用します。省略すると Codex の既定を使います。`sm` で変更しても、同じプロジェクト内では選択を維持します。
 
 パネル3には次回のモデル・推論・速度を表示します。未指定の値は Labo 起動時に Codex の config.toml のトップレベルから読み取ります。プロファイルやサーバー側での変更は反映しません。
 

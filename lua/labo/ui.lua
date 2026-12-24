@@ -138,7 +138,7 @@ local function edit(s,i,file)
 end
 show=function(s,p,id)
   safe(s)
-  if s.p and s.p.path~=p.path then s.model=nil end
+  if s.p and s.p.path~=p.path then s.model=s.default_model end
   if s.w[5] then closeSide(s) end
   S.check(p)
   edit(s,4,S.file(p,id))
@@ -166,7 +166,7 @@ local function move(s,p,restore)
   local path=S.move(p,restore)
   if not restore and s.p and s.p.path==p.path then
     closeSide(s)
-    s.p,s.id,s.model=nil,nil,nil
+    s.p,s.id,s.model=nil,nil,s.default_model
     local b=V.buffer()
     api.nvim_win_set_buf(s.w[4],b)
     attach(s,4,b)
@@ -442,16 +442,16 @@ bind=function(s,i,map)
   end
 end
 
-function M.toggle(models,prefix)
-  if not state then return M.open(models,prefix) end
+function M.toggle(models,prefix,default)
+  if not state then return M.open(models,prefix,default) end
   local ok,err=pcall(safe,state)
   if not ok then return notify(tostring(err):gsub("^.-:%d+: ",""),vim.log.levels.WARN) end
   dispose(state)
 end
 
-function M.open(models,prefix)
+function M.open(models,prefix,default)
   if state then return focus(state,1) end
-  local s={w={},prefix=prefix or "<localleader>",models=models,origin=api.nvim_get_current_win(),cwd=fn.getcwd(),
+  local s={w={},model=default,default_model=default,prefix=prefix or "<localleader>",models=models,origin=api.nvim_get_current_win(),cwd=fn.getcwd(),
     group=api.nvim_create_augroup("LaboLayout",{clear=true})}
   state=s
   for i=1,4 do

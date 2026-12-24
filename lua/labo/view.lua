@@ -173,7 +173,18 @@ end
 
 function V.models(s)
   local items={"Codex の既定"}
-  for _,m in ipairs(s.models) do table.insert(items,m.label.." · "..modelName(m)) end
+  local choices={false}
+  local found=false
+  for _,m in ipairs(s.models) do
+    local isDefault=s.default_model and m.id==s.default_model.id and m.effort==s.default_model.effort
+    table.insert(items,m.label.." · "..modelName(m)..(isDefault and " (Labo の既定)" or ""))
+    table.insert(choices,m)
+    found=found or isDefault
+  end
+  if s.default_model and not found then
+    table.insert(items,"Labo の既定 · "..modelName(s.default_model))
+    table.insert(choices,s.default_model)
+  end
   table.insert(items,"モデル ID を直接入力")
   local function choose(item)
     if not item then return end
@@ -182,7 +193,7 @@ function V.models(s)
       vim.ui.input({prompt="モデル ID: "},function(id)
         if id and vim.trim(id)~="" then s.model={id=vim.trim(id)}; V.status(s) end
       end)
-    else s.model=i>1 and s.models[i-1] or nil; V.status(s) end
+    else s.model=choices[i] or nil; V.status(s) end
   end
   local ok,pickers=pcall(require,"telescope.pickers")
   if not ok then return vim.ui.select(items,{prompt="AI モデル"},choose) end
