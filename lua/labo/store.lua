@@ -83,6 +83,18 @@ end
 function M.check(p)
   assert(vim.deep_equal(p.raw,M.load(p.path).raw),"プロジェクトが変更されました。開き直してください")
 end
+function M.recordUsage(p,id,usage)
+  if p.a[id].usage then return end
+  M.check(p)
+  local data=vim.json.decode(table.concat(p.raw,"\n"))
+  data.articles[id].usage=usage
+  local raw={vim.json.encode(data)}
+  local path=p.path.."/project.json"
+  local tmp=path.."."..uv.hrtime()
+  fresh(tmp,raw)
+  assert(uv.fs_rename(tmp,path))
+  p.a,p.raw=data.articles,raw
+end
 function M.add(p,parent,main,lines)
   M.check(p)
   local a=vim.deepcopy(p.a)

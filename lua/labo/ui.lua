@@ -301,7 +301,19 @@ local function finish(j,answer,err)
     return V.popup("回答の修正案",lines,save)
   end
   if not save() then return end
+  if j.usage then
+    local ok,msg=pcall(S.recordUsage,j.p,j.id,j.usage)
+    if not ok then
+      notify("回答は保存済みです。トークン数の記録に失敗しました: "..tostring(msg),vim.log.levels.WARN)
+    elseif s then
+      -- Labo may have been closed and reopened while this job was running.
+      for _,p in ipairs(s.projects) do
+        if p.path==j.p.path then p.a,p.raw=j.p.a,j.p.raw end
+      end
+    end
+  end
   if s and s.p and s.p.path==j.p.path then
+    V.status(s)
     tree(s)
     if s.id==j.source and not s.draft and not s.w[5] and api.nvim_get_current_win()==s.w[4]
       and not vim.bo.modified then show(s,j.p,j.id) end
@@ -388,6 +400,13 @@ bind=function(s,i,map)
       local id=s.ids[row(s.w[2])]
       if id then show(s,s.p,id) end
     end)
+  elseif i==3 then
+    local function toggleUsage()
+      s.usage=not s.usage
+      V.status(s)
+    end
+    map("[",toggleUsage)
+    map("]",toggleUsage)
   elseif i==4 then
     map("tc",function() openInOrigin(s) end)
     for _,k in ipairs({"[","]","{","}"}) do

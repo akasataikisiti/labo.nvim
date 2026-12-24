@@ -62,6 +62,16 @@ end
 function V.status(s)
   articleFrame(s)
   if not api.nvim_win_is_valid(s.w[3]) then return end
+  if s.usage then
+    local a=s.p and s.p.a[s.id]
+    local u=a and a.usage
+    local lines={a and "記録なし" or "記事未選択"}
+    if type(u)=="table" and type(u.input_tokens)=="number" and type(u.output_tokens)=="number" then
+      lines={"入力  "..u.input_tokens,"出力  "..u.output_tokens,"合計  "..(u.input_tokens+u.output_tokens)}
+    end
+    D.frame(s.w[3],"3 トークン"..(a and " #"..s.id or ""),"[ ] AI 設定",api.nvim_get_current_win()==s.w[3])
+    return V.list(s.w[3],lines)
+  end
   s.defaults=s.defaults or defaults()
   local d=s.defaults
   local m=s.model or {}
@@ -75,7 +85,7 @@ function V.status(s)
     table.insert(lines,"処理中の設定")
     table.insert(lines,modelName(j.model))
   end
-  D.frame(s.w[3],"3 AI 設定",s.model and "次の送信" or "Codex の既定",api.nvim_get_current_win()==s.w[3])
+  D.frame(s.w[3],"3 AI 設定","[ ] トークン",api.nvim_get_current_win()==s.w[3])
   V.list(s.w[3],lines)
 end
 function V.timer(s)
@@ -119,7 +129,7 @@ function V.help(s,i)
   local actions={
     {"n             新規プロジェクト","Enter         開く","X             ゴミ箱へ移動","U             復元"},
     {"Enter         選択した記事を開く","s             作成順・親子順の切替"},
-    {"モデルの変更はパネル4で "..prefix.."m"},
+    {"[ / ]         AI 設定・記事作成時のトークン数","モデルの変更はパネル4で "..prefix.."m"},
     {"[ / ]         親記事・本線の続き","{ / }         前・次の兄弟記事",
      "ta / tb       本線・分岐の下書き（選択中は引用）","Ctrl+s        保存して質問を送信",
      "tc            Labo を閉じて元のタブで記事を開く",

@@ -37,11 +37,30 @@ function M.stop()
     M.job.process:kill(15)
   end
 end
+-- Keep only the final agent message and the turn's reported counts.
+local function decode(stdout)
+  local answer,usage=""
+  for line in stdout:gmatch("[^\r\n]+") do
+    local ok,e=pcall(vim.json.decode,line)
+    if ok and type(e)=="table" then
+      if e.type=="item.completed" and type(e.item)=="table" and e.item.type=="agent_message"
+          and type(e.item.text)=="string" then
+        answer=vim.trim(e.item.text)
+      elseif e.type=="turn.completed" and type(e.usage)=="table" then
+        local u=e.usage
+        if type(u.input_tokens)=="number" and type(u.output_tokens)=="number" then
+          usage={input_tokens=u.input_tokens,output_tokens=u.output_tokens}
+        end
+      end
+    end
+  end
+  return answer,usage
+end
 function M.run(p,id,model,revision,done)
   assert(not M.job,"処理中です")
   local input=prompt(p,id,revision)
   local job={p=p,id=id,model=model,revision=revision,lines=S.read(S.file(p,id))}
-  local args={"codex","exec","--ephemeral","--sandbox","read-only","--skip-git-repo-check"}
+  local args={"codex","exec","--json","--ephemeral","--sandbox","read-only","--skip-git-repo-check"}
   if model then
     vim.list_extend(args,{"--model",model.id})
     if model.effort then
@@ -55,7 +74,8 @@ function M.run(p,id,model,revision,done)
     vim.uv.fs_rmdir(cwd)
     if job~=M.job then return end
     M.job=nil
-    local answer=vim.trim(r.stdout or "")
+    local answer,usage=decode(r.stdout or "")
+    job.usage=usage
     if job.cancelled then done(job,nil,"中断しました")
     elseif r.code~=0 or answer=="" then
       done(job,nil,"失敗 ("..(model and model.id or "Codex")..") "..(r.stderr or ""):sub(-500))

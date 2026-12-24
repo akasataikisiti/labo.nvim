@@ -38,7 +38,7 @@ expect("low")
 local args
 vim.system=function(cmd,_,cb)
   args=cmd
-  cb({code=0,stdout="テスト"})
+  cb({code=0,stdout=vim.json.encode({type="item.completed",item={type="agent_message",text="テスト"}})})
   return {}
 end
 api.nvim_buf_set_lines(0,6,7,false,{"テスト"})
@@ -46,4 +46,6 @@ key("<C-s>")
 assert(vim.tbl_contains(args,"gpt-6.3-astra"))
 assert(vim.tbl_contains(args,'model_reasoning_effort="low"'))
 assert(vim.wait(500,function() return not require("labo.ai").job end))
+key("3]")
+assert(api.nvim_get_current_line()=="記録なし")
 print("default_model PASS")
