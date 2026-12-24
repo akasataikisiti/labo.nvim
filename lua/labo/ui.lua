@@ -83,7 +83,11 @@ local function attach(s,i,b)
   local function map(key,cb,mode)
     mode=mode or "n"
     local prev=fn.maparg(key,mode,false,true)
-    V.map(b,key,cb,mode)
+    if cb=="<Nop>" then
+      vim.keymap.set(mode,key,cb,{buffer=b,silent=true})
+    else
+      V.map(b,key,cb,mode)
+    end
     table.insert(saved,{key,mode,prev})
   end
   api.nvim_buf_call(b,function() bind(s,i,map) end)
@@ -387,9 +391,11 @@ bind=function(s,i,map)
       if fn.has("clipboard")==1 then fn.setreg("+",work) end
     end)
     map("<C-s>",function() send(s) end)
-    map("<localleader>m",function() V.models(s) end)
-    map("<localleader>x",AI.stop)
-    map("<localleader>r",function()
+    -- A timed-out s must not replace the character under the cursor.
+    if s.prefix=="s" then map("s","<Nop>") end
+    map(s.prefix.."m",function() V.models(s) end)
+    map(s.prefix.."x",AI.stop)
+    map(s.prefix.."r",function()
       if not s.p or AI.job then return end
       clean(s.w[4])
       assert(S.article(s.p,s.id).answer~="","回答がありません")
@@ -402,9 +408,9 @@ bind=function(s,i,map)
   end
 end
 
-function M.open(models)
+function M.open(models,prefix)
   if state then return focus(state,1) end
-  local s={w={},models=models,origin=api.nvim_get_current_win(),cwd=fn.getcwd(),
+  local s={w={},prefix=prefix or "<localleader>",models=models,origin=api.nvim_get_current_win(),cwd=fn.getcwd(),
     group=api.nvim_create_augroup("LaboLayout",{clear=true})}
   state=s
   for i=1,4 do

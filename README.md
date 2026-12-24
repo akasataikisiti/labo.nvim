@@ -16,6 +16,7 @@ return {
     keys = { { "<leader>aa", "<cmd>Labo<cr>", desc = "Labo" } },
     dependencies = { "nvim-telescope/telescope.nvim", "nvim-lua/plenary.nvim" },
     opts = {
+      prefix = "s",
       root = "~/labo_wiki",
       -- models = { { label = "解説用", id = "利用可能なモデルID" } },
     },
@@ -40,6 +41,8 @@ nvim --clean --cmd 'set rtp^=.' -c 'lua require("labo").setup()' -c Labo
 
 ## 操作
 
+以下は `prefix = "s"` の例です。本文のノーマルモードでは単独の `s` は何もしません。ツリーの `s` は表示順を切り替えます。設定を省略すると従来の `<localleader>` を使います。
+
 | 場所 | キー |
 |---|---|
 | 一覧 | `1` プロジェクト、`2` ツリー、`4` 本文、`5` メモ、`Enter` 開く、`q` 終了 |
@@ -47,7 +50,7 @@ nvim --clean --cmd 'set rtp^=.' -c 'lua require("labo").setup()' -c Labo
 | 記事ツリー | `s` 作成順と親子順を切替。● は現在の記事、★ は本線の続き |
 | 本文 | `[` 親、`]` 本線の続き、`{` `}` 前後の兄弟、`ys` 実験パスのコピー |
 | 本文 | `Ctrl+w 1` / `Ctrl+w 2` で左の一覧へ移動。`q` はマクロ記録 |
-| 本文 | `<localleader>m` モデル選択、`<localleader>r` 回答修正、`<localleader>x` 中断 |
+| 本文 | `sm` モデル選択、`sr` 回答修正、`sx` 中断 |
 | 修正 | 入力窓で指示を書き `Esc` → `Enter` で送信。修正案で `Enter` 採用、`q` キャンセル |
 | メモ | `te` 開閉、`n` 新規、`Enter` 編集、`:w` 保存、`BS` 一覧、`d` 完全削除、`Esc` 本文 |
 | 各パネル | `+` 拡大・復帰 |
