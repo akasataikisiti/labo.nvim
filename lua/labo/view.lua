@@ -161,6 +161,7 @@ function V.help(s,i)
     {"[ / ]         親記事・本線の続き","{ / }         前・次の兄弟記事",
      "ta / tb       本線・分岐の下書き（選択中は引用）","Ctrl+s        保存して質問を送信",
      "tc            Labo を閉じて元のタブで記事を開く",
+     "yi / yc       セッション ID/ CLI 再開コマンドをコピー",
      "ys            実験ディレクトリをコピー","Ctrl+w 1 / 2  プロジェクト・記事ツリー",
      prefix.."a            同じ記事で返信",
      prefix.."r            回答修正（例「回答3について …」）",
@@ -171,6 +172,10 @@ function V.help(s,i)
     {"Ctrl+s        子記事を作成して送信","q             下書きを閉じる（変更時は確認）"},
   }
   local lines=actions[panel]
+  if AI.source_skill and (panel==4 or panel==7) then
+    table.insert(lines,"挿入時 $      質問先頭でスキル補完（Ctrl+n → Ctrl+y）")
+    if panel==4 then table.insert(lines,"              返信でも使用可。Ctrl+e で取消") end
+  end
   if i<=3 then table.insert(lines,"q             Labo を閉じる") end
   if panel~=7 then
     table.insert(lines,"te            メモ開閉")
@@ -209,6 +214,7 @@ function V.popup(title,lines,accept)
     end)
   end
   if not lines then vim.cmd.startinsert() end
+  return b
 end
 
 function V.models(s)

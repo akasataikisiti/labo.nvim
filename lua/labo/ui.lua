@@ -395,7 +395,7 @@ local function conversation(s,revise)
   assert(doc.answer~="","回答待ちです。Ctrl+s で送信してください")
   local n=#doc.turns
   local title=revise and ("回答 "..n.." を修正 · 指定例「回答1について …」") or ("回答 "..n.." に返信")
-  V.popup(title,nil,function(text)
+  local popup=V.popup(title,nil,function(text)
     assert(state==s and p==s.p and id==s.id and not AI.job,"記事または処理状況が変わりました")
     clean(s.w[4])
     S.check(p)
@@ -416,6 +416,18 @@ local function conversation(s,revise)
       send(s)
     end
   end)
+  if not revise then s.reply=popup end
+end
+
+local function copySession(p,n,key)
+  assert(p and n,"プロジェクトを開いてください")
+  assert(not AI.job,"回答を待ってください")
+  S.check(p)
+  local command,id=Sessions.command(p,n)
+  local text=key=="yc" and command or id
+  fn.setreg('"',text)
+  if fn.has("clipboard")==1 then fn.setreg("+",text) end
+  notify(key=="yc" and "再開コマンドをコピーしました" or "セッション ID をコピーしました")
 end
 
 bind=function(s,i,map)
@@ -509,15 +521,15 @@ bind=function(s,i,map)
       end)
     end
     for _,key in ipairs({"yi","yc"}) do
-      action(key,function(p,n)
-        local command,id=Sessions.command(p,n)
-        local text=key=="yc" and command or id
-        fn.setreg('"',text)
-        if fn.has("clipboard")==1 then fn.setreg("+",text) end
-        notify(key=="yc" and "再開コマンドをコピーしました" or "セッション ID をコピーしました")
-      end)
+      action(key,function(p,n) copySession(p,n,key) end)
     end
   elseif i==4 then
+    for _,key in ipairs({"yi","yc"}) do
+      map(key,function()
+        local linked=s.p and s.p.sessions.articles[tostring(s.id)]
+        copySession(s.p,linked or s.session,key)
+      end)
+    end
     map("tc",function() openInOrigin(s) end)
     for _,k in ipairs({"[","]","{","}"}) do
       map(k,function()
@@ -589,6 +601,9 @@ function M.open(models,prefix,default)
   api.nvim_create_autocmd("BufWritePost",{group=s.group,pattern="*.md",callback=function(e)
     if s.p and vim.fs.dirname(e.file)==s.p.path.."/articles" then tree(s) end
   end})
+  if AI.source_skill then
+    require("labo.completion").setup(s,AI.source_skill)
+  end
   projects(s)
   tree(s)
   focus(s,1)
