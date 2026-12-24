@@ -199,6 +199,10 @@ function M.parse(lines)
   result.answer=turn.answer
   return result
 end
+function M.title(doc,id)
+  local title=doc.title~="" and doc.title or doc.question
+  return title:match("^[^\n]+") or (id==1 and "最初の質問" or "無題")
+end
 function M.article(p,id)
   return M.parse(M.read(M.file(p,id)))
 end

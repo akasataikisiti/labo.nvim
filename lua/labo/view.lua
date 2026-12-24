@@ -19,7 +19,7 @@ function V.window(b)
   return api.nvim_open_win(b,false,{relative="editor",row=0,col=0,width=5,height=2,style="minimal",border="rounded"})
 end
 function V.map(b,key,f,mode)
-  vim.keymap.set(mode or "n",key,V.guard(f),{buffer=b,silent=true,nowait=true})
+  vim.keymap.set(mode or "n",key,V.guard(f),{buffer=b,silent=true,nowait=key~="s"})
 end
 function V.list(w,lines,row)
   local b=api.nvim_win_get_buf(w)
@@ -136,7 +136,7 @@ function V.layout(s)
       row=(big or right) and 0 or (i-1)*unit,col=(big or not right) and 0 or i==5 and width-memo or left,
       width=math.max(1,(big and width or i==5 and memo or right and width-left-memo or left)-2),
       height=math.max(1,(big and height or right and height or i==3 and height-2*unit or unit)-2),
-      zindex=big and 60 or 45})
+      zindex=big and 46 or 45})
     vim.wo[w].wrap=right
     vim.wo[w].cursorline=i<=2
     D.frame(w,names[i],hints[i],api.nvim_get_current_win()==w)
@@ -175,6 +175,10 @@ function V.help(s,i)
   if AI.source_skill and (panel==4 or panel==7) then
     table.insert(lines,"挿入時 $      質問先頭でスキル補完（Ctrl+n → Ctrl+y）")
     if panel==4 then table.insert(lines,"              返信でも使用可。Ctrl+e で取消") end
+  end
+  if i<=4 then
+    table.insert(lines,prefix.."f / "..prefix.."g       記事タイトル / 全文検索")
+    table.insert(lines,prefix.."F / "..prefix.."G       全プロジェクトで同じ検索")
   end
   if i<=3 then table.insert(lines,"q             Labo を閉じる") end
   if panel~=7 then

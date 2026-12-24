@@ -21,7 +21,7 @@ assert(#api.nvim_tabpage_list_wins(tab)==1 and vim.fn.getcwd()==cwd)
 assert(api.nvim_buf_get_name(0)==S.file(p,2))
 assert(vim.bo.filetype=="markdown" and vim.bo.buflisted)
 assert(vim.deep_equal(api.nvim_win_get_cursor(0),{4,2}))
-for _,k in ipairs({"tc","ta","yc","yi","H","1","<Tab>"}) do
+for _,k in ipairs({"tc","ta","yc","yi","<localleader>f","<localleader>g","H","1","<Tab>"}) do
   assert(vim.fn.maparg(k,"n",false,true).buffer~=1,k)
 end
 key("A!<Esc>")

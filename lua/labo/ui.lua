@@ -83,9 +83,7 @@ local function tree(s,selected)
     end
     local function draw(i,depth)
       local v=p.a[i]
-      local doc=S.article(p,i)
-      local title=doc.title~="" and doc.title or doc.question
-      title=title:match("^[^\n]+") or (i==1 and "最初の質問" or "無題")
+      local title=S.title(S.article(p,i),i)
       local prefix=s.depth and string.rep("  ",math.min(6,depth)) or ""
       if i>1 then
         prefix=prefix..(s.depth and "└" or "←"..v.parent)..(p.a[v.parent].main_child==i and "★ " or "  ")
@@ -430,6 +428,26 @@ local function copySession(p,n,key)
   notify(key=="yc" and "再開コマンドをコピーしました" or "セッション ID をコピーしました")
 end
 
+local function search(s,i,key)
+  safe(s)
+  local all=key==key:upper()
+  local p=i==1 and s.projects[row(s.w[1])] or s.p
+  if not all and not p then return notify("プロジェクトを選択してください") end
+  if #s.projects==0 then return notify("プロジェクトがありません") end
+  require("labo.search").open(all and s.projects or {p},all and "全プロジェクト" or p.name,
+    key:lower()=="g",V.guard(function(article,line,col)
+      if state~=s then return end
+      for pos,project in ipairs(s.projects) do
+        if project==article.project then
+          show(s,project,article.id)
+          api.nvim_win_set_cursor(s.w[1],{pos,0})
+          api.nvim_win_set_cursor(s.w[4],{line,col-1})
+          return
+        end
+      end
+    end))
+end
+
 bind=function(s,i,map)
   navigation(s,i,map)
   local function jump(n) return function() focus(s,n) end end
@@ -442,6 +460,9 @@ bind=function(s,i,map)
     map("<BS>",function() memos(s) end)
     map("<Esc>",jump(4))
     return
+  end
+  for _,key in ipairs({"f","g","F","G"}) do
+    map(s.prefix..key,function() search(s,i,key) end)
   end
   if i<=3 then
     map("q",M.close)
