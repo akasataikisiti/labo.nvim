@@ -158,6 +158,7 @@ local function move(s,p,restore)
 end
 
 local function navigation(s,i,map)
+  map("H",function() V.help(s,i) end)
   for n=1,4 do
     map(tostring(n),function() focus(s,n) end)
   end

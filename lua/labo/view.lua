@@ -29,10 +29,29 @@ function V.list(w,lines,row)
   api.nvim_win_set_cursor(w,{math.max(1,math.min(row or 1,#lines)),0})
 end
 local frames={"⠋","⠙","⠹","⠸","⠼","⠴","⠦","⠧","⠇","⠏"}
-function V.status(s)
+local function modelName(model)
+  if not model then return "Codex の既定" end
+  return model.id..(model.effort and " · "..model.effort or "")
+end
+-- Only display simple top-level settings. Profiles and server-side choices
+-- may differ from these local defaults.
+local function defaults()
+  local path=(vim.env.CODEX_HOME or vim.fn.expand("~/.codex")).."/config.toml"
+  local f=io.open(path,"r")
+  local out={}
+  if not f then return out end
+  for line in f:lines() do
+    if line:match("^%s*%[") then break end
+    local key,value=line:match([=[^%s*([%w_]+)%s*=%s*["']([%w%._%-]+)["']]=])
+    if key=="model" or key=="model_reasoning_effort" or key=="service_tier" then out[key]=value end
+  end
+  f:close()
+  return out
+end
+local function articleFrame(s)
   local w=s.w[4]
   if not api.nvim_win_is_valid(w) then return end
-  local title="4 記事 · "..(s.model or "Codex の既定")
+  local title="4 記事 · "..modelName(s.model)
   local j=AI.job
   if j then
     local label=j.revision and " 回答修正中 " or " 回答生成中 "
@@ -40,13 +59,32 @@ function V.status(s)
   end
   D.frame(w,title,"ta 続き  tb 分岐  Ctrl-s 送信",api.nvim_get_current_win()==w)
 end
+function V.status(s)
+  articleFrame(s)
+  if not api.nvim_win_is_valid(s.w[3]) then return end
+  s.defaults=s.defaults or defaults()
+  local d=s.defaults
+  local m=s.model or {}
+  local tier=d.service_tier
+  if tier=="priority" or tier=="fast" then tier="Fast" end
+  local lines={m.id or d.model or "Codex の既定",
+    "推論  "..(m.effort or d.model_reasoning_effort or "既定"),
+    "速度  "..(tier or "既定")}
+  local j=AI.job
+  if j and j.model~=s.model then
+    table.insert(lines,"処理中の設定")
+    table.insert(lines,modelName(j.model))
+  end
+  D.frame(s.w[3],"3 AI 設定",s.model and "次の送信" or "Codex の既定",api.nvim_get_current_win()==s.w[3])
+  V.list(s.w[3],lines)
+end
 function V.timer(s)
   if s.timer then s.timer:close(); s.timer=nil end
   V.status(s)
   if AI.job then
     local t=vim.uv.new_timer()
     s.timer=t
-    t:start(140,140,vim.schedule_wrap(function() if s.timer==t then V.status(s) end end))
+    t:start(140,140,vim.schedule_wrap(function() if s.timer==t then articleFrame(s) end end))
   end
 end
 function V.layout(s)
@@ -54,7 +92,7 @@ function V.layout(s)
   local left=math.max(19,math.min(50,math.floor(width*(width<100 and .36 or .31))))
   local unit=math.floor(height/3)
   local memo=s.w[5] and math.floor((width-left)*.38) or 0
-  local names={"1 Projects","2 "..(s.depth and "親子順" or "作成順"),"3 予約","4 記事",s.side}
+  local names={"1 Projects","2 "..(s.depth and "親子順" or "作成順"),"3 AI 設定","4 記事",s.side}
   local hints={"n 新規  X 削除  U 復元","s 表示順  Enter 開く","","",s.draft and "Ctrl-s 送信  q 戻る" or "n 新規  d 削除  BS 戻る"}
   for i,w in ipairs(s.w) do
     local right,big=i>=4,i==s.zoom
@@ -64,10 +102,51 @@ function V.layout(s)
       height=math.max(1,(big and height or right and height or i==3 and height-2*unit or unit)-2),
       zindex=big and 60 or 45})
     vim.wo[w].wrap=right
-    vim.wo[w].cursorline=not right
+    vim.wo[w].cursorline=i<=2
     D.frame(w,names[i],hints[i],api.nvim_get_current_win()==w)
   end
   V.status(s)
+end
+
+function V.help(s,i)
+  local panel=i
+  if i==5 then
+    if s.draft then panel=7
+    elseif vim.bo.buftype=="" then panel=6 end
+  end
+  local names={"1 プロジェクト","2 記事ツリー","3 AI 設定","4 記事","5 メモ一覧","5 メモ編集","5 下書き"}
+  local prefix=vim.fn.keytrans(api.nvim_replace_termcodes(s.prefix,true,true,true))
+  local actions={
+    {"n             新規プロジェクト","Enter         開く","X             ゴミ箱へ移動","U             復元"},
+    {"Enter         選択した記事を開く","s             作成順・親子順の切替"},
+    {"モデルの変更はパネル4で "..prefix.."m"},
+    {"[ / ]         親記事・本線の続き","{ / }         前・次の兄弟記事",
+     "ta / tb       本線・分岐の下書き（選択中は引用）","Ctrl+s        保存して質問を送信",
+     "ys            実験ディレクトリをコピー","Ctrl+w 1 / 2  プロジェクト・記事ツリー",
+     prefix.."m  モデル選択    "..prefix.."r  回答修正    "..prefix.."x  生成中断"},
+    {"n             新しいメモ","Enter         編集","d             完全削除（確認あり）",
+     "q / BS        メモを閉じる","Esc           記事に移動"},
+    {":w            メモを保存","BS            メモ一覧へ","Esc           記事に移動"},
+    {"Ctrl+s        子記事を作成して送信","q             下書きを閉じる（変更時は確認）"},
+  }
+  local lines=actions[panel]
+  if i<=3 then table.insert(lines,"q             Labo を閉じる") end
+  if panel~=7 then
+    table.insert(lines,"te            メモ開閉")
+    table.insert(lines,"+             拡大・復帰")
+  end
+  vim.list_extend(lines,{"","1〜5           パネル移動","Tab / S-Tab   次・前のパネル","H             このキー一覧"})
+  local b=V.buffer(lines)
+  vim.bo[b].modifiable=false
+  local width=math.min(60,math.max(1,vim.o.columns-6))
+  local height=math.min(#lines,math.max(1,vim.o.lines-6))
+  local w=api.nvim_open_win(b,true,{relative="editor",style="minimal",border="rounded",
+    width=width,height=height,row=math.floor((vim.o.lines-height-2)/2),
+    col=math.floor((vim.o.columns-width-2)/2),zindex=90})
+  D.frame(w,names[panel].." · キー一覧","H / q / Esc  閉じる")
+  for _,key in ipairs({"H","q","<Esc>"}) do
+    V.map(b,key,function() api.nvim_win_close(w,true) end)
+  end
 end
 
 function V.popup(title,lines,accept)
@@ -92,22 +171,22 @@ end
 
 function V.models(s)
   local items={"Codex の既定"}
-  for _,m in ipairs(s.models) do table.insert(items,m.label.." · "..m.id) end
+  for _,m in ipairs(s.models) do table.insert(items,m.label.." · "..modelName(m)) end
   table.insert(items,"モデル ID を直接入力")
   local function choose(item)
     if not item then return end
     local i=vim.fn.index(items,item)+1
     if i==#items then
       vim.ui.input({prompt="モデル ID: "},function(id)
-        if id and vim.trim(id)~="" then s.model=vim.trim(id); V.status(s) end
+        if id and vim.trim(id)~="" then s.model={id=vim.trim(id)}; V.status(s) end
       end)
-    else s.model=i>1 and s.models[i-1].id or nil; V.status(s) end
+    else s.model=i>1 and s.models[i-1] or nil; V.status(s) end
   end
   local ok,pickers=pcall(require,"telescope.pickers")
   if not ok then return vim.ui.select(items,{prompt="AI モデル"},choose) end
   local actions=require("telescope.actions")
   pickers.new({},{
-    prompt_title="AI · "..(s.model or items[1]),
+    prompt_title="AI · "..modelName(s.model),
     finder=require("telescope.finders").new_table({results=items}),
     sorter=require("telescope.config").values.generic_sorter({}),
     attach_mappings=function(b)

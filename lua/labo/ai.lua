@@ -42,7 +42,12 @@ function M.run(p,id,model,revision,done)
   local input=prompt(p,id,revision)
   local job={p=p,id=id,model=model,revision=revision,lines=S.read(S.file(p,id))}
   local args={"codex","exec","--ephemeral","--sandbox","read-only","--skip-git-repo-check"}
-  if model then vim.list_extend(args,{"--model",model}) end
+  if model then
+    vim.list_extend(args,{"--model",model.id})
+    if model.effort then
+      vim.list_extend(args,{"-c","model_reasoning_effort="..vim.json.encode(model.effort)})
+    end
+  end
   table.insert(args,"-")
   local cwd=vim.fn.tempname()
   assert(vim.uv.fs_mkdir(cwd,448))
@@ -53,7 +58,7 @@ function M.run(p,id,model,revision,done)
     local answer=vim.trim(r.stdout or "")
     if job.cancelled then done(job,nil,"中断しました")
     elseif r.code~=0 or answer=="" then
-      done(job,nil,"失敗 ("..(model or "Codex")..") "..(r.stderr or ""):sub(-500))
+      done(job,nil,"失敗 ("..(model and model.id or "Codex")..") "..(r.stderr or ""):sub(-500))
     else done(job,answer) end
   end))
   if not ok then vim.uv.fs_rmdir(cwd); error(proc) end

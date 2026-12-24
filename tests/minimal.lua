@@ -6,8 +6,12 @@ vim.g.clipboard={name="test",copy={["+"]=function(l) copied=l[1] end,["*"]=funct
   paste={["+"]=function() return {{},"v"} end,["*"]=function() return {{},"v"} end}}
 local root=fn.tempname()
 local cwd=fn.getcwd()
+vim.env.CODEX_HOME=fn.tempname()
+fn.mkdir(vim.env.CODEX_HOME)
+fn.writefile({'model = "demo"', 'model_reasoning_effort = "persistent"', 'service_tier = "priority"',
+  '[profiles.other]', 'model = "ignored"'},vim.env.CODEX_HOME.."/config.toml")
 vim.g.maplocalleader=","
-require("labo").setup({root=root,prefix="s",models={{label="Test",id="test-model"}}})
+require("labo").setup({root=root,prefix="s",models={{label="Test",id="test-model",effort="low"},{label="Test",id="test-model",effort="medium"}}})
 local function key(k)
   api.nvim_feedkeys(api.nvim_replace_termcodes(k,true,false,true),"mx",false)
 end
@@ -30,6 +34,11 @@ vim.ui.select=function(items,_,cb) cb(items[choice],choice) end
 local names={"音の研究","sound"}
 vim.ui.input=function(_,cb) cb(table.remove(names,1)) end
 vim.cmd.Labo()
+key("3")
+local settings=api.nvim_get_current_buf()
+local function panel() return table.concat(api.nvim_buf_get_lines(settings,0,-1,false)," ") end
+assert(panel():match("demo.*persistent.*Fast"),panel())
+key("1")
 key("n")
 local p=root.."/labs/sound"
 assert(fn.getcwd()==p,fn.getcwd())
@@ -62,7 +71,16 @@ key("ta")
 set(#lines(),"本線の質問")
 key("<C-s>")
 assert(not input:find("枝の答え") and vim.tbl_contains(args,"test-model"))
+assert(vim.tbl_contains(args,'model_reasoning_effort="low"'))
+assert(panel():match("test%-model.*low.*Fast"),panel())
+choice=3
+key("sm")
+assert(panel():match("medium.*処理中.*low"),panel())
 answer("本線の答え")
+assert(not panel():find("処理中"))
+choice=3
+key("sm")
+choice=2
 key("{")
 assert(lines()[2]=="引用テスト")
 key("}")
@@ -70,6 +88,7 @@ key("sr")
 set(1,"整形")
 key("<CR>")
 assert(input:find("整形"))
+assert(vim.tbl_contains(args,'model_reasoning_effort="medium"'))
 answer("整形済み")
 key("<CR>")
 assert(S.article(S.load(p),3).answer=="整形済み")
