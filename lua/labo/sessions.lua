@@ -1,6 +1,9 @@
 -- Only store references here. Codex owns the conversation logs.
 local M={}
 local uv=vim.uv
+function M.reviewerLabel(v)
+  return v.reviewer=="auto_review" and "AI 自動審査" or "手動承認"
+end
 function M.initial()
   return {version=1,active_session=1,sessions={{name="メイン"}},articles=vim.empty_dict()}
 end
@@ -14,6 +17,8 @@ function M.validate(d)
   assert(d.version==1 and vim.islist(d.sessions) and d.sessions[d.active_session])
   local names,ids={},{}
   for i,v in ipairs(d.sessions) do
+    assert(v.reviewer==nil or (v.cwd and (v.reviewer=="user" or v.reviewer=="auto_review")),
+      "実験の承認方式が不正です")
     assert(type(v.name)=="string" and vim.trim(v.name)~="" and not v.name:find("%c"),"セッション名が不正です")
     -- A missing external directory must not prevent opening the wiki.
     if v.location~=nil or v.cwd~=nil then
@@ -87,20 +92,31 @@ function M.select(p,n)
   end)
 end
 
-function M.create(p,name,parent,location,path)
+function M.directory(p,location,path)
   if location=="experiment" then
     path=require("labo.store").article(p,1).work
     assert(path and path~="","起点記事の実験ディレクトリが未設定です")
   elseif location~="custom" then
     assert(location==nil or location=="project","作業場所が不正です")
-    location=nil
+    return nil
   end
-  local cwd=location and external(path,true)
+  return external(path,true)
+end
+
+function M.create(p,name,parent,location,path,reviewer,expected)
+  local cwd=M.directory(p,location,path)
+  assert(not expected or expected==cwd,"作業場所が変更されました。選択し直してください")
+  if not cwd then location=nil end
   update(p,function(d)
     if parent then assert(d.sessions[parent].codex_id,"分岐元に先に質問してください") end
-    table.insert(d.sessions,{name=vim.trim(name),parent=parent,location=location,cwd=cwd})
+    table.insert(d.sessions,{name=vim.trim(name),parent=parent,location=location,cwd=cwd,reviewer=reviewer})
     d.active_session=#d.sessions
   end)
+end
+
+function M.setReviewer(p,n,reviewer)
+  assert(p.sessions.sessions[n].cwd,"実験ディレクトリか自由入力のセッションを選んでください")
+  update(p,function(d) d.sessions[n].reviewer=reviewer end)
 end
 
 function M.rename(p,n,name)
@@ -118,7 +134,7 @@ function M.prepare(p,id,selected)
     next.articles[tostring(id)]=n
     next.last_article=id
   end)
-  return {index=n,mode=mode,id=v.codex_id or source}
+  return {index=n,mode=mode,id=v.codex_id or source,reviewer=v.reviewer or "user"}
 end
 
 -- codex-cli 0.179 reports cumulative thread usage, including inherited fork history.

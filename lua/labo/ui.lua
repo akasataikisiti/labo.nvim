@@ -548,6 +548,16 @@ local function search(s,i,key)
     end))
 end
 
+local function chooseReviewer(s,p,name,cwd,accept)
+  local choices={"手動承認（推奨）","AI 自動審査（本人の確認なしで許可される場合があります）"}
+  vim.ui.select(choices,{prompt="$experiment の承認方式 · "..name.." · "..cwd},V.guard(function(choice)
+    if not choice or state~=s or s.p~=p or AI.job then return end
+    S.check(p)
+    if choice==choices[1] then accept("user")
+    elseif choice==choices[2] then accept("auto_review") end
+  end))
+end
+
 local function chooseDirectory(s,p,name,parent)
   local work=S.article(p,1).work
   local options={"Labo プロジェクト · "..p.path,
@@ -556,10 +566,14 @@ local function chooseDirectory(s,p,name,parent)
   local function create(location,path)
     if not active() then return end
     S.check(p)
-    Sessions.create(p,name,parent,location,path)
-    s.session=p.sessions.active_session
-    s.sessionRow=s.session
-    V.status(s)
+    local cwd=Sessions.directory(p,location,path)
+    local function save(reviewer)
+      Sessions.create(p,name,parent,location,path,reviewer,cwd)
+      s.session=p.sessions.active_session
+      s.sessionRow=s.session
+      V.status(s)
+    end
+    if cwd then chooseReviewer(s,p,name,cwd,save) else save() end
   end
   vim.ui.select(options,{prompt="Codex の作業場所を選択"},V.guard(function(choice,index)
     if not active() or not choice then return end
@@ -653,6 +667,17 @@ bind=function(s,i,set)
       s.session,s.sessionRow=n,n
       V.status(s)
     end,function() return interactive() or sessions() end)
+    action("A","Change experiment approval mode",function(p,n)
+      local v=p.sessions.sessions[n]
+      assert(v.cwd,"実験ディレクトリか自由入力のセッションを選んでください")
+      Daemon.check(p,nil,n)
+      chooseReviewer(s,p,v.name,v.cwd,function(reviewer)
+        Daemon.check(p,nil,n)
+        Sessions.setReviewer(p,n,reviewer)
+        s.sessionRow=n
+        V.status(s)
+      end)
+    end)
     local labels={n="New session",f="Fork session",r="Rename session"}
     for _,key in ipairs({"n","f","r"}) do
       action(key,labels[key],function(p,n)

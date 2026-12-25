@@ -52,7 +52,10 @@ call("exec_lua",[[
   local dir=vim.fn.tempname()
   vim.fn.mkdir(dir)
   vim.ui.input=function(opts,cb) cb(opts.completion=="dir" and dir or "test") end
-  vim.ui.select=function(items,_,cb) cb(items[3],3) end
+  vim.ui.select=function(items,_,cb)
+    local i=#items==3 and 3 or 1
+    cb(items[i],i)
+  end
 ]],{})
 key("<Esc>q3[n4tb")
 check([[mode() == 'i' && getline('.') == '']])

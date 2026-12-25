@@ -347,7 +347,8 @@ require("labo").setup({
 
 ### 実験中の対話
 
-- `$experiment` は送信ごとに [Codex App Server](https://developers.openai.com/codex/app-server/) を標準入出力で起動する。`initialize` 後に `thread/start`、`thread/resume`、`thread/fork` を使い分ける。作業場所、サンドボックス、`on-request` と `user` を確認してから `turn/start` を送る。自動審査への切り替えや別方式での再送は行わない。
+- 外部セッションの作成・分岐時に承認方式を選択し、`sessions.json` の `reviewer` に `user` または `auto_review` を保存する。未設定は `user` とする。パネル3の一覧で `A` を押すと停止中のセッションの方式を変更できる。
+- `$experiment` は送信ごとに [Codex App Server](https://developers.openai.com/codex/app-server/) を標準入出力で起動する。`initialize` 後に `thread/start`、`thread/resume`、`thread/fork` を使い分ける。作業場所、サンドボックス、`on-request` と選択した承認方式の一致を確認してから `turn/start` を送る。別方式への自動切り替えや再送は行わない。
 - パネル3では AI 設定の位置に直近40件までの進捗を表示する。`Enter` または本文の `sp` で要求を開く。コマンドとファイル変更は単発、追加権限はターン単位とする。未対応の要求や秘密情報の質問は拒否する。解決済みの要求と終了したターンに回答しない。
 - 質問は選択肢か自由入力で回答する。追加指示と非同期メッセージへの返信は `turn/steer`、中断は `turn/interrupt`。完了時に最終回答、セッション ID、累計使用量を通常の保存処理に渡す。途中の出力は記事に保存しない。
 

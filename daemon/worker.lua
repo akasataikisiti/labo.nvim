@@ -37,6 +37,7 @@ local function start(a)
   assert(vim.fs.dirname(p.path)==S.labs and S.file(p,a.id)==a.file)
   assert(R.cwd(p,a.index,true)==a.cwd and vim.deep_equal(S.read(a.file),a.lines),"送信後に記事か作業場所が変わりました")
   local entry=p.sessions.sessions[a.index]
+  assert((entry.reviewer or "user")== (a.session.reviewer or "user"),"承認方式が変更されました")
   assert(entry.codex_id==(a.session.mode=="resume" and a.session.id or nil),"セッションが変更されました")
   job={p=p,id=a.id,session=a.session,model=a.model}
   Experiment.start(job,a.cwd,a.prompt,function(answer,usage,thread,err)

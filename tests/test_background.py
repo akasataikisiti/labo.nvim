@@ -30,7 +30,9 @@ def test_background():
      if op=="initialize": send(id=m["id"],result={})
      elif op and op.startswith("thread/"):
       if op=="thread/resume":thread=m["params"]["threadId"]
-      send(id=m["id"],result=dict(thread=dict(id=thread),cwd=cwd,approvalPolicy="on-request",approvalsReviewer="user",sandbox=dict(type="workspaceWrite",networkAccess=False,writableRoots=[])))
+      reviewer="auto_review" if cwd.endswith("/alternate") else "user"
+      assert m["params"]["approvalsReviewer"]==reviewer
+      send(id=m["id"],result=dict(thread=dict(id=thread),cwd=cwd,approvalPolicy="on-request",approvalsReviewer=reviewer,sandbox=dict(type="workspaceWrite",networkAccess=False,writableRoots=[])))
      elif op=="turn/start":
       send(id=m["id"],result=dict(turn=dict(id="t")))
       send(id=50,method="item/commandExecution/requestApproval",params=dict(command="echo mock",threadId=thread,turnId="t"))
@@ -143,7 +145,7 @@ def test_background():
     local p=project("C")
     local dir=root.."/alternate"
     fn.mkdir(dir)
-    R.create(p,"other",nil,"custom",dir)
+    R.create(p,"other",nil,"custom",dir,"auto_review")
     R.select(p,2)
     vim.cmd.Labo()
     key("<CR>tb")

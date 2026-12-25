@@ -1,6 +1,7 @@
 local api=vim.api
 local D=require("labo.style")
 local AI=require("labo.ai")
+local Sessions=require("labo.sessions")
 local V={}
 function V.guard(f)
   return function(...)
@@ -70,8 +71,9 @@ function V.status(s)
   local live=job and job.live
   if live and (s.page or 0)==0 then
     local request=live.queue[1]
+    local session=job.p.sessions.sessions[job.session.index]
     local lines={request and ("◆ "..request.title.." ("..#live.queue..")") or live.status,
-      job.p.sessions.sessions[job.session.index].name.." · #"..job.id}
+      Sessions.reviewerLabel(session).." · "..session.name.." · #"..job.id}
     if job.started then
       local seconds=math.max(0,os.time()-job.started)
       lines[1]=lines[1]..("  %02d:%02d"):format(math.floor(seconds/60),seconds%60)
@@ -86,6 +88,7 @@ function V.status(s)
     for n,v in ipairs(sessions or {}) do
       local pending=not v.codex_id and (v.parent and " (分岐待ち)" or " (未送信)") or ""
       local location=v.location=="experiment" and "実験" or v.location=="custom" and "指定" or "Labo"
+      if v.cwd then location=location.." · "..Sessions.reviewerLabel(v) end
       lines[n]=(n==s.session and "● " or "  ")..v.name.." ["..location.."]"..pending..(v.cwd and " "..v.cwd or "")
     end
     D.frame(w,"3 セッション","[ ] 切替  H 操作",api.nvim_get_current_win()==w)
@@ -125,6 +128,7 @@ function V.status(s)
   if sessions then
     local session=sessions[s.session]
     table.insert(lines,"会話  "..session.name)
+    if session.cwd then table.insert(lines,"実験  "..Sessions.reviewerLabel(session)) end
     table.insert(lines,"作業  "..(session.cwd or s.p.path))
   end
   local j=AI.job

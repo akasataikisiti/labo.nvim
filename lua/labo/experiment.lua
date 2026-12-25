@@ -1,4 +1,5 @@
 local RPC=require("labo.rpc")
+local Sessions=require("labo.sessions")
 local notify=require("labo.style").notify
 local M={}
 local requests={
@@ -13,6 +14,7 @@ end
 
 function M.start(job,cwd,prompt,done)
   local session=job.session
+  local reviewer=session.reviewer or "user"
   local live={cwd=cwd,queue={},log={},status="接続中"}
   local rpc,thread,turn,answer,usage
   local items={}
@@ -130,7 +132,12 @@ function M.start(job,cwd,prompt,done)
     if m=="serverRequest/resolved" then return remove(p.requestId) end
     if m=="turn/started" and not turn then turn=p.turn.id end
     if not turn or (p.turnId and p.turnId~=turn) or (p.turn and p.turn.id~=turn) then return end
-    if m=="item/started" or m=="item/completed" then
+    if m=="item/autoApprovalReview/started" then
+      progress("AI 自動審査中")
+    elseif m=="item/autoApprovalReview/completed" then
+      local labels={approved="許可",denied="拒否",timedOut="時間切れ",aborted="中断"}
+      progress("AI 自動審査 · "..(labels[p.review and p.review.status] or "終了"))
+    elseif m=="item/started" or m=="item/completed" then
       itemEvent(p.item,m=="item/completed")
     elseif m=="item/fileChange/patchUpdated" then
       local item=items[p.itemId]
@@ -163,8 +170,8 @@ function M.start(job,cwd,prompt,done)
   job.live=live
   local function started(r,err)
     if err then return finish(err) end
-    if r.approvalsReviewer~="user" or r.approvalPolicy~="on-request" then
-      return finish("手動承認を有効にできません。Codex の設定を確認してください")
+    if r.approvalsReviewer~=reviewer or r.approvalPolicy~="on-request" then
+      return finish(Sessions.reviewerLabel(session).."を有効にできません。Codex の設定を確認してください")
     end
     if r.cwd~=cwd or r.sandbox.type~="workspaceWrite" or r.sandbox.networkAccess~=false then
       return finish("Codex の作業場所または権限が一致しません")
@@ -197,7 +204,7 @@ function M.start(job,cwd,prompt,done)
     rpc:send({method="initialized",params=vim.empty_dict()})
     local method=session.mode=="new" and "start" or session.mode
     rpc:call("thread/"..method,{threadId=session.id,cwd=cwd,runtimeWorkspaceRoots={cwd},
-      approvalPolicy="on-request",approvalsReviewer="user",sandbox="workspace-write",
+      approvalPolicy="on-request",approvalsReviewer=reviewer,sandbox="workspace-write",
       model=job.model and job.model.id},started)
   end)
 end

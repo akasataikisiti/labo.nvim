@@ -25,8 +25,13 @@ for _,path in ipairs({"","relative",work.."/missing",file,p.path,S.root,link}) d
 end
 assert(#read().sessions==1)
 local choice,name,custom=nil,"実装",work.."/missing"
+local approval
 vim.ui.input=function(opts,cb) cb(opts.completion=="dir" and custom or name) end
 vim.ui.select=function(items,_,cb)
+  if #items==2 then
+    assert(items[1]:find("手動承認") and items[2]:find("AI 自動審査"))
+    return cb(items[approval],approval)
+  end
   assert(#items==3 and items[2]:find(work,1,true))
   cb(items[choice],choice)
 end
@@ -55,7 +60,8 @@ local function event(method,params,id)
   params.turnId="turn"
   emit({method=method,params=params,id=id})
 end
-local function start(path,mode,id)
+local function start(path,mode,id,reviewer)
+  reviewer=reviewer or "user"
   assert(AI.job and opts.cwd==path and cmd[2]=="app-server" and opts.stdin==true)
   assert(vim.tbl_contains(cmd,"sandbox_workspace_write.network_access=false"))
   assert(sent[1].method=="initialize")
@@ -63,10 +69,10 @@ local function start(path,mode,id)
   local call=sent[3]
   assert(sent[2].method=="initialized" and call.method=="thread/"..mode)
   assert(call.params.cwd==path and call.params.sandbox=="workspace-write")
-  assert(call.params.approvalsReviewer=="user" and call.params.approvalPolicy=="on-request")
+  assert(call.params.approvalsReviewer==reviewer and call.params.approvalPolicy=="on-request")
   if mode~="start" then assert(call.params.threadId==a) end
   thread=id
-  emit({id=2,result={thread={id=id},cwd=path,approvalsReviewer="user",approvalPolicy="on-request",
+  emit({id=2,result={thread={id=id},cwd=path,approvalsReviewer=reviewer,approvalPolicy="on-request",
     sandbox={type="workspaceWrite",networkAccess=false,writableRoots={}}}})
   assert(sent[4].method=="turn/start" and sent[4].params.threadId==id)
   local input=sent[4].params.input[1].text
@@ -100,7 +106,17 @@ choice=3
 key("n")
 assert(#read().sessions==1 and not uv.fs_stat(custom))
 choice=2
-key("n5")
+key("n")
+assert(#read().sessions==1)
+approval=1
+key("n")
+assert(read().sessions[2].reviewer=="user")
+approval=2
+key("A")
+assert(read().sessions[2].reviewer=="auto_review" and api.nvim_get_current_line():find("AI 自動審査"))
+approval=1
+key("A5")
+assert(read().sessions[2].reviewer=="user")
 assert(api.nvim_get_current_buf()==draft and read().sessions[2].cwd==work)
 key("<C-s>")
 assert(start(work,"start",a):find(file,1,true))
@@ -182,9 +198,12 @@ key("y")
 assert(sent[10].result.decision=="accept")
 complete()
 choice,name,custom=3,"別の実装",other
+approval=2
 key("3[f4tb")
 question()
-assert(start(other,"fork",b):find(S.file(S.load(p.path),2),1,true))
+assert(start(other,"fork",b,"auto_review"):find(S.file(S.load(p.path),2),1,true))
+event("item/autoApprovalReview/completed",{review={status="approved"}})
+assert(AI.job.live.log[1]=="AI 自動審査 · 許可")
 copied=nil
 key("yc")
 assert(not copied)
@@ -198,8 +217,16 @@ assert(not AI.job and S.article(S.load(p.path),3).answer=="")
 key("3[yc4")
 assert(copied=="cd "..fn.shellescape(other).." && codex resume -C . --sandbox workspace-write "..b)
 local latest=S.load(p.path)
+assert(latest.sessions.sessions[3].reviewer=="auto_review")
+assert(not pcall(R.setReviewer,latest,3,"invalid"))
+assert(not pcall(R.setReviewer,latest,1,"auto_review"))
 local failed
 AI.run(latest,3,nil,nil,function(_,_,err) failed=err end)
+emit({id=1,result={}})
+assert(sent[3].params.approvalsReviewer=="auto_review")
+emit({id=2,result={approvalsReviewer="user",approvalPolicy="on-request"}})
+assert(not AI.job and failed:find("AI 自動審査") and #sent==3)
+AI.run(latest,2,nil,nil,function(_,_,err) failed=err end,nil,2)
 emit({id=1,result={}})
 emit({id=2,result={approvalsReviewer="auto_review",approvalPolicy="on-request"}})
 assert(not AI.job and failed:find("手動承認") and #sent==3)
