@@ -258,16 +258,18 @@ end
 -- Keep the picker and the normal-mode mappings on the same callbacks.
 local function panelMaps(s,i,set)
   local items={}
+  local category
+  local function group(label) category=label end
   set("H",function() V.help(s,i,items) end)
   local function add(keys,desc,run,visible)
-    table.insert(items,{keys=keys,desc=desc,run=run,visible=visible})
+    table.insert(items,{keys=keys,desc=desc,run=run,visible=visible,group=category})
   end
   local function map(key,desc,run,visible)
     local keys=type(key)=="table" and key or {key}
     for _,k in ipairs(keys) do set(k,run) end
     add(keys,desc,run,visible)
   end
-  return map,add
+  return map,add,group
 end
 
 local function skillHelp(s,add)
@@ -276,7 +278,8 @@ local function skillHelp(s,add)
   end,function() return #AI.skills(s)>0 end)
 end
 
-local function navigation(s,i,map)
+local function navigation(s,i,map,group)
+  group("Panels")
   local names={"projects","article tree","AI settings and sessions","article"}
   for n=1,4 do
     local key=tostring(n)
@@ -308,7 +311,8 @@ memos=function(s)
   clean(s.w[5])
   closeSide(s)
   local b=V.buffer()
-  local map=side(s,b,"5 メモ")
+  local map,_,group=side(s,b,"5 メモ")
+  group("Memo")
   local files=S.memos(s.p)
   V.list(s.w[5],#files>0 and vim.tbl_map(vim.fs.basename,files) or {"n 新規"})
   map("n","New memo",function() edit(s,5,S.memos(s.p,true)) end)
@@ -328,10 +332,11 @@ memos=function(s)
       memos(s)
     end))
   end)
+  group("View")
   map({"q","te","<BS>"},"Close memos",function() closeSide(s) end)
   map("<Esc>","Return to article",function() focus(s,4) end)
   map("+","Toggle panel zoom",function() s.zoom=s.zoom~=5 and 5 or nil; V.layout(s) end)
-  navigation(s,5,map)
+  navigation(s,5,map,group)
 end
 
 local function draft(s,main,quote)
@@ -351,18 +356,19 @@ local function draft(s,main,quote)
   vim.list_extend(lines,{"","## 質問",""})
   local b=V.buffer(lines)
   s.draft={b=b,main=main,parent=s.id}
-  local map,add=side(s,b,main and "下書き · 本線" or "下書き · 分岐")
+  local map,add,group=side(s,b,main and "下書き · 本線" or "下書き · 分岐")
+  group("Draft")
   vim.bo[b].filetype="markdown"
   api.nvim_win_set_cursor(s.w[5],{#lines,0})
   map("<C-s>","Create child article and send question",function() send(s,s.draft) end)
+  skillHelp(s,add)
   map("q","Close draft (confirm if edited)",function()
     if vim.deep_equal(lines,api.nvim_buf_get_lines(b,0,-1,false)) then return closeSide(s) end
     vim.ui.select({"キャンセル","破棄"},{prompt="下書きを破棄しますか？"},function(_,i)
       if i==2 and s.draft and s.draft.b==b then closeSide(s) end
     end)
   end)
-  skillHelp(s,add)
-  navigation(s,5,map)
+  navigation(s,5,map,group)
   vim.cmd.startinsert()
 end
 
@@ -605,10 +611,20 @@ local function chooseDirectory(s,p,name,parent)
 end
 
 bind=function(s,i,set)
-  local map,add=panelMaps(s,i,set)
+  local map,add,group=panelMaps(s,i,set)
   if i==1 then
+    group("Project")
     local function selected() return s.projects[row(s.w[1])] end
     map("<CR>","Open selected project",function() if selected() then show(s,selected()) end end,selected)
+    map("n","New project",function()
+      safe(s)
+      vim.ui.input({prompt="プロジェクト名: "},function(title)
+        if not title or vim.trim(title)=="" then return end
+        vim.ui.input({prompt="ディレクトリ名: "},V.guard(function(folder)
+          if state==s and folder then projects(s,S.create(vim.trim(title),vim.trim(folder)).path) end
+        end))
+      end)
+    end)
     map("m","Change project icon",function()
       local p=selected()
       if not p then return end
@@ -635,15 +651,7 @@ bind=function(s,i,set)
         end
       end))
     end,selected)
-    map("n","New project",function()
-      safe(s)
-      vim.ui.input({prompt="プロジェクト名: "},function(title)
-        if not title or vim.trim(title)=="" then return end
-        vim.ui.input({prompt="ディレクトリ名: "},V.guard(function(folder)
-          if state==s and folder then projects(s,S.create(vim.trim(title),vim.trim(folder)).path) end
-        end))
-      end)
-    end)
+    group("Trash")
     map("X","Move project to trash (confirm)",function()
       local p=selected()
       if p then vim.ui.select({"キャンセル","ゴミ箱へ"},{prompt=p.name.." · "..p.path},V.guard(function(_,n)
@@ -658,6 +666,7 @@ bind=function(s,i,set)
       end},V.guard(function(p) if p and state==s then move(s,p,true) end end))
     end)
   elseif i==2 then
+    group("Tree")
     map("<CR>","Open selected article",function()
       local id=s.ids[row(s.w[2])]
       if id then show(s,s.p,id) end
@@ -666,29 +675,17 @@ bind=function(s,i,set)
       s.depth=not s.depth; tree(s,s.ids[row(s.w[2])]); V.layout(s)
     end)
   elseif i==3 then
-    map("J","Open background jobs and history",function() M.jobs() end,function() return Daemon.enabled end)
     local function interactive() return AI.job and AI.job.live end
-    map("a","Send instructions to running experiment",Interaction.steer,interactive)
-    map("x","Interrupt experiment",function() if interactive() then AI.stop() end end,interactive)
-    local pages={"AI settings","token usage","sessions"}
-    local function cycle(key,step)
-      local function target() return ((s.page or 0)+step)%3 end
-      map(key,function()
-        if target()==0 and interactive() then return "Show experiment progress" end
-        return "Show "..pages[target()+1]
-      end,function()
-        V.hideSession(s)
-        s.page=target()
-        s.sessionRow=s.session
-        V.status(s)
-      end)
-    end
-    cycle("[",-1)
-    cycle("]",1)
-    add({"4"..s.prefix.."m"},"Select AI model in article panel",function() focus(s,4); V.models(s) end)
     local function sessions() return not interactive() and s.page==2 and s.p end
     local function details() return s.info~=nil end
-    map("<Esc>","Close session details",function() V.hideSession(s) end,details)
+    group(function() return interactive() and "Jobs" or "Details" end)
+    map("<CR>",function() return interactive() and "Review pending request or progress" or "Preview session without changing send target" end,function()
+      if interactive() then return Interaction.open() end
+      if not sessions() then return end
+      assert(not AI.job,"回答を待ってください")
+      S.check(s.p)
+      previewSession(s,row(s.w[3]))
+    end,function() return interactive() or sessions() end)
     for _,key in ipairs({"<C-d>","<C-u>"}) do
       map(key,"Scroll session details "..(key=="<C-d>" and "down" or "up"),function()
         api.nvim_win_call(s.info or s.w[3],function()
@@ -696,6 +693,8 @@ bind=function(s,i,set)
         end)
       end,details)
     end
+    map("<Esc>","Close session details",function() V.hideSession(s) end,details)
+    group("Session")
     local function action(key,desc,run)
       map(key,desc,function()
         if not sessions() then return end
@@ -704,28 +703,10 @@ bind=function(s,i,set)
         run(s.p,row(s.w[3]))
       end,sessions)
     end
-    map("<CR>",function() return interactive() and "Review pending request or progress" or "Preview session without changing send target" end,function()
-      if interactive() then return Interaction.open() end
-      if not sessions() then return end
-      assert(not AI.job,"回答を待ってください")
-      S.check(s.p)
-      previewSession(s,row(s.w[3]))
-    end,function() return interactive() or sessions() end)
     action("S","Set session as next send target",function(p,n)
       Sessions.select(p,n)
       s.session=n
       previewSession(s,n)
-    end)
-    action("A","Change experiment approval mode",function(p,n)
-      local v=p.sessions.sessions[n]
-      assert(v.cwd,"実験ディレクトリか自由入力のセッションを選んでください")
-      Daemon.check(p,nil,n)
-      chooseReviewer(s,p,v.name,v.cwd,function(reviewer)
-        Daemon.check(p,nil,n)
-        Sessions.setReviewer(p,n,reviewer)
-        s.sessionRow=n
-        V.status(s)
-      end)
     end)
     local labels={n="New session",f="Fork session",r="Rename session"}
     for _,key in ipairs({"n","f","r"}) do
@@ -745,13 +726,51 @@ bind=function(s,i,set)
         end))
       end)
     end
+    action("A","Change experiment approval mode",function(p,n)
+      local v=p.sessions.sessions[n]
+      assert(v.cwd,"実験ディレクトリか自由入力のセッションを選んでください")
+      Daemon.check(p,nil,n)
+      chooseReviewer(s,p,v.name,v.cwd,function(reviewer)
+        Daemon.check(p,nil,n)
+        Sessions.setReviewer(p,n,reviewer)
+        s.sessionRow=n
+        V.status(s)
+      end)
+    end)
+    group("Copy")
     for _,key in ipairs({"yi","yc"}) do
       action(key,copyLabels[key],function(p,n) copySession(p,n,key) end)
     end
+    group("Jobs")
+    map("a","Send instructions to running experiment",Interaction.steer,interactive)
+    map("x","Interrupt experiment",function() if interactive() then AI.stop() end end,interactive)
+    map("J","Open background jobs and history",function() M.jobs() end,function() return Daemon.enabled end)
+    group("AI")
+    local pages={"AI settings","token usage","sessions"}
+    local function cycle(key,step)
+      local function target() return ((s.page or 0)+step)%3 end
+      map(key,function()
+        if target()==0 and interactive() then return "Show experiment progress" end
+        return "Show "..pages[target()+1]
+      end,function()
+        V.hideSession(s)
+        s.page=target()
+        s.sessionRow=s.session
+        V.status(s)
+      end)
+    end
+    cycle("[",-1)
+    cycle("]",1)
+    add({"4"..s.prefix.."m"},"Select AI model in article panel",function() focus(s,4); V.models(s) end)
   elseif i==4 then
     -- A timed-out s must not replace the character under the cursor.
     if s.prefix=="s" then set("s","<Nop>") end
-    map(s.prefix.."m","Select AI model",function() V.models(s) end)
+    group("Ask")
+    map("<C-s>","Save article and send question",function() send(s) end)
+    map(s.prefix.."a","Reply in this article",function() conversation(s,false) end)
+    map(s.prefix.."r","Revise an answer",function() conversation(s,true) end)
+    skillHelp(s,add)
+    group("Draft")
     for _,k in ipairs({"ta","tb"}) do
       local desc=k=="ta" and "New main draft" or "Start a branch draft"
       map(k,desc.." (Visual mode quotes text)",function() draft(s,k=="ta") end)
@@ -764,11 +783,11 @@ bind=function(s,i,set)
         draft(s,k=="ta",quote)
       end,"x")
     end
-    map(s.prefix.."a","Reply in this article",function() conversation(s,false) end)
-    map(s.prefix.."r","Revise an answer",function() conversation(s,true) end)
-    map("<C-s>","Save article and send question",function() send(s) end)
-    map(s.prefix.."x","Stop AI generation",AI.stop)
+    group("AI")
+    map(s.prefix.."m","Select AI model",function() V.models(s) end)
     map(s.prefix.."p","Review experiment request or progress",Interaction.open,function() return AI.job and AI.job.live end)
+    map(s.prefix.."x","Stop AI generation",AI.stop)
+    group("Navigate")
     local targets={["["]="parent",["]"]="main child",["{"]="previous sibling",["}"]="next sibling"}
     for _,k in ipairs({"[","]","{","}"}) do
       map(k,"Go to "..targets[k].." article",function()
@@ -787,7 +806,7 @@ bind=function(s,i,set)
         if to and to~=vim.NIL then show(s,s.p,to) end
       end)
     end
-    skillHelp(s,add)
+    group("Copy")
     for _,key in ipairs({"yi","yc"}) do
       map(key,copyLabels[key],function()
         local linked=s.p and s.p.sessions.articles[tostring(s.id)]
@@ -800,26 +819,31 @@ bind=function(s,i,set)
       fn.setreg('"',work)
       if fn.has("clipboard")==1 then fn.setreg("+",work) end
     end)
-    map("tc","Close Labo and open article in original tab",function() openInOrigin(s) end)
   elseif i==5 then
+    group("Memo")
     add({":w"},"Save memo",function() vim.cmd.write() end)
     map("<BS>","Back to memo list",function() memos(s) end)
     map("<Esc>","Return to article",function() focus(s,4) end)
   end
   if i<=4 then
-    for _,key in ipairs({"f","g","F","G"}) do
+    group("Search")
+    for _,key in ipairs({"f","F","g","G"}) do
       local target=key:lower()=="g" and "full text" or "article titles"
       local scope=key==key:upper() and "all projects" or "this project"
       map(s.prefix..key,"Search "..target.." in "..scope,function() search(s,i,key) end)
     end
   end
-  if i<=3 then map("q","Close Labo",M.close) end
+  group("View")
   map("+","Toggle panel zoom",function() V.hideSession(s); s.zoom=s.zoom~=i and i or nil; V.layout(s) end)
   map("te","Toggle memos",function()
     if i~=5 and s.w[5] and vim.bo[api.nvim_win_get_buf(s.w[5])].modified then return focus(s,5) end
     if s.w[5] then safe(s); closeSide(s) else memos(s) end
   end)
-  navigation(s,i,map)
+  if i==4 then
+    map("tc","Close Labo and open article in original tab",function() openInOrigin(s) end)
+  end
+  if i<=3 then map("q","Close Labo",M.close) end
+  navigation(s,i,map,group)
 end
 
 function M.jobs(models,prefix,default)

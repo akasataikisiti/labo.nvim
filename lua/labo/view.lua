@@ -269,7 +269,7 @@ local function helpList(s,title,entries,choose)
   local lines=vim.tbl_map(function(e) return e.display end,entries)
   local b=V.buffer(lines)
   vim.bo[b].modifiable=false
-  local width=math.min(64,math.max(1,vim.o.columns-6))
+  local width=math.min(80,math.max(1,vim.o.columns-6))
   local height=math.min(#lines,math.max(1,vim.o.lines-6))
   local w=api.nvim_open_win(b,true,{relative="editor",style="minimal",border="rounded",
     width=width,height=height,row=math.floor((vim.o.lines-height-2)/2),
@@ -300,7 +300,8 @@ function V.help(s,i,items)
     if not item.visible or item.visible() then
       local keys=vim.tbl_map(keyName,item.keys)
       local desc=type(item.desc)=="function" and item.desc() or item.desc
-      local text=("%-12s  %s"):format(table.concat(keys," / "),desc)
+      local group=type(item.group)=="function" and item.group() or item.group
+      local text=("%-8s  %-12s  %s"):format(group,table.concat(keys," / "),desc)
       table.insert(entries,{display=text,ordinal=text,keys=keys,value=item})
     end
   end
@@ -313,6 +314,7 @@ function V.help(s,i,items)
   local actions=require("telescope.actions")
   local opts=require("telescope.themes").get_dropdown({
     previewer=false,initial_mode="insert",cache_picker=false,results_title="Enter to run · Esc to cancel",
+    layout_config={height=function(_,_,lines) return math.min(lines-2,#entries+4,28) end},
   })
   local sorter=require("telescope.config").values.generic_sorter(opts)
   local score=sorter.scoring_function
