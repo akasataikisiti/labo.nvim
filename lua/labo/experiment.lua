@@ -136,6 +136,9 @@ function M.start(job,cwd,prompt,done)
       local item=items[p.itemId]
       if item and not vim.deep_equal(item.changes,p.changes) then
         item.changes=p.changes
+        for _,q in ipairs(live.queue) do
+          if q.item==item then q.token=nil; live.dirty=true end
+        end
         if live.showing and live.showing.item==item then
           live.closePopup()
           notify("差分が更新されました。もう一度内容を確認してください")
@@ -173,6 +176,7 @@ function M.start(job,cwd,prompt,done)
       if root~=cwd then return finish("想定外の作業場所 · "..root) end
     end
     thread=r.thread.id
+    live.thread=thread
     if session.mode=="resume" and thread~=session.id or session.mode=="fork" and thread==session.id then
       thread=nil
       return finish("Codex のセッション ID が一致しません")

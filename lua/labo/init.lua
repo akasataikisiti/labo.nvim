@@ -26,13 +26,20 @@ function M.setup(opts)
   end
   local skills=sourceSkills(opts)
   require("labo.store").setup(opts.root)
+  require("labo.daemon").setup(opts)
   require("labo.ai").source_skills=skills
   vim.api.nvim_create_user_command("Labo",function()
     require("labo.ui").toggle(opts.models or {},prefix,default)
   end,{desc="Labo を開く・閉じる"})
+  vim.api.nvim_create_user_command("LaboJobs",function()
+    require("labo.ui").jobs(opts.models,prefix,default)
+  end,{desc="Labo の開発状況と実行履歴"})
   vim.api.nvim_create_autocmd("VimLeavePre",{
     group=vim.api.nvim_create_augroup("LaboExit",{clear=true}),
-    callback=function() require("labo.ai").stop() end,
+    callback=function()
+      local AI=require("labo.ai")
+      if AI.job and not AI.job.key then AI.stop() end
+    end,
   })
 end
 return M

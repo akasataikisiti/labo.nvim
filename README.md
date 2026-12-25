@@ -12,7 +12,7 @@ return {
     dir = vim.fn.expand("~/ai_work/labo.nvim"),
     name = "labo.nvim",
     main = "labo",
-    cmd = "Labo",
+    cmd = { "Labo", "LaboJobs" },
     keys = { { "<leader>aa", "<cmd>Labo<cr>", desc = "Labo" } },
     dependencies = { "nvim-telescope/telescope.nvim", "nvim-lua/plenary.nvim" },
     opts = {
@@ -60,6 +60,7 @@ nvim --clean --cmd 'set rtp^=.' -c 'lua require("labo").setup()' -c Labo
 | プロジェクト | `n` 新規、`X` ゴミ箱、`U` 復元 |
 | 記事ツリー | `s` 作成順と親子順を切替。● は現在の記事、★ は本線の続き |
 | AI 設定（パネル3） | `[` / `]` で AI 設定・トークン・セッション一覧を切り替え |
+| パネル3 | `J` または `:LaboJobs` で開発中のジョブと履歴を表示。リストで `Enter` 記事、`d` 詳細 |
 | [実験の実行中](docs/experiment.md#実行中の操作)（パネル3） | `Enter` 依頼・進捗を確認、`a` 追加指示、`x` 中断 |
 | 実験の実行中（本文） | `sp` 依頼・進捗を確認、`sx` 中断 |
 | 承認画面 | `y` 表示された範囲で許可、`n` 拒否（「拒否・中断」の場合は作業も停止）、`q` 保留 |
@@ -140,13 +141,19 @@ $experiment 親記事の仕様書を読み、最初の動作確認ができる�
 
 **実行中はパネル3で進捗を確認できます。** `Enter`（本文からは `sp`）で承認依頼・質問を開きます。承認画面では `y` で許可、`n` で拒否、`q` で保留します。パネル3の `a` で追加指示、`x` で中断できます。記事には最終回答を保存します。詳しくは [実行中の操作](docs/experiment.md#実行中の操作) を参照してください。
 
+### Neovim を終了しても開発を続ける
+
+Linux では `$experiment` をバックグラウンドで実行します。Python 3（標準の sqlite3 と asyncio を含む）が必要です。管理サービスは自動起動します。Neovim を終了しても、ログイン中は承認待ちの依頼や実行中の作業が残り、完了するとワーカーが記事に回答を保存します。
+
+再度 `:Labo` を開いて対象の記事を選ぶと自動で再接続します。`:LaboJobs` からも開けます。異なる記事・セッション・重なりのない開発先なら並列実行できます。詳しくは [バックグラウンド実行と復旧](docs/background.md) を参照してください。
+
 ### トークン表示
 
 記事の初回回答分は CLI の累計値から前回値を引いた推定です。分岐時は分岐元の前回値を引きます。外部 CLI での利用分も差に含まれる場合があります。キャッシュ分は入力の内数です。下段の会話累計は返信・修正や分岐前の履歴も含む、最後に取得した CLI の値です。値が不明な場合は推定しません。
 
 パネル3には次回のモデル・推論・速度を表示します。未指定の値は Labo 起動時に Codex の config.toml のトップレベルから読み取ります。プロファイルやサーバー側での変更は反映しません。
 
-送信は Neovim ごとに1件です。Labo を閉じても処理は続き、Neovim の終了で中断します。回答が空の既存記事は `Ctrl+s` で再送できます。通常の質問と回答修正は選択した作業場所で読み取り専用実行します。Git 管理は任意です。質問時に目的・参照URL、今回の引用と質問を渡します。既存記事からメインを初めて作るときは親までの経路と記事内の履歴も渡します。再開・分岐では履歴の再送を省きます。修正時は対象の質問・回答と修正指示を渡します。実験パス欄やメモは自動添付しません。
+通常の質問・資料取得・回答修正は Neovim ごとに1件です。Labo を閉じても処理は続き、Neovim の終了で中断します。回答が空の既存記事は `Ctrl+s` で再送できます。通常の質問と回答修正は選択した作業場所で読み取り専用実行します。Git 管理は任意です。質問時に目的・参照URL、今回の引用と質問を渡します。既存記事からメインを初めて作るときは親までの経路と記事内の履歴も渡します。再開・分岐では履歴の再送を省きます。修正時は対象の質問・回答と修正指示を渡します。実験パス欄やメモは自動添付しません。
 
 ## 同じ記事で会話を続ける
 
@@ -223,6 +230,7 @@ nvim --clean --headless --cmd 'set rtp^=.' -l tests/experiment.lua
 nvim --clean --headless --cmd 'set rtp^=.' -l tests/completion.lua
 nvim --clean --headless --cmd 'set rtp^=.' -l tests/sources.lua
 python3 -B tests/test_web_learning.py
+python3 -B tests/test_background.py
 ```
 
 `tests/telescope.lua` と `tests/telescope_help.lua` の実行時は Telescope と plenary のディレクトリも runtimepath に追加してください。

@@ -4,6 +4,7 @@ local Sessions=require("labo.sessions")
 local Search=require("labo.search")
 local V=require("labo.view")
 local AI=require("labo.ai")
+local Daemon=require("labo.daemon")
 local Interaction=require("labo.interaction")
 local notify=require("labo.style").notify
 local M={}
@@ -40,8 +41,10 @@ local function closeSide(s)
 end
 local function dispose(s)
   state=nil
+  if s.poll then s.poll:close() end
   local live=AI.job and AI.job.live
   if live and live.closePopup then live.closePopup() end
+  if AI.job and AI.job.key then AI.job=nil end
   if s.closeHelp then s.closeHelp() end
   if s.hiddenMemo and api.nvim_win_is_valid(s.hiddenMemo) then api.nvim_win_close(s.hiddenMemo,true) end
   if s.timer then s.timer:close(); s.timer=nil end
@@ -92,7 +95,7 @@ local function tree(s,selected)
       if i>1 then
         prefix=prefix..(s.depth and "└" or "←"..v.parent)..(p.a[v.parent].main_child==i and "★ " or "  ")
       end
-      table.insert(labels,(s.id==i and "● " or "  ")..i.." "..prefix..title)
+      table.insert(labels,(s.id==i and "● " or "  ")..i..Daemon.badge(p,i).." "..prefix..title)
       table.insert(s.ids,i)
       if s.depth then for _,child in ipairs(children[i]) do draw(child,depth+1) end end
     end
@@ -139,6 +142,61 @@ local function edit(s,i,file)
   vim.cmd("checktime "..b)
   focus(s,i)
 end
+local function projectLabels(s,pos)
+  local labels={}
+  for i,p in ipairs(s.projects) do labels[i]="🧪 "..p.name..Daemon.badge(p) end
+  V.list(s.w[1],#labels>0 and labels or {" n 新規プロジェクト"},pos or row(s.w[1]))
+end
+
+local function reconnect(s)
+  local old=AI.job
+  if old and not old.key then return end
+  local j=Daemon.find(s.p,s.id)
+  if j and j.state~="running" then j=nil end
+  if old and (not j or old.key~=j.key) and old.live.closePopup then old.live.closePopup() end
+  local token=old and old.live.queue[1] and old.live.queue[1].token
+  AI.job=j and Daemon.proxy(s.p,j,old) or nil
+  if j and (not old or old.key~=j.key or (j.queue[1] and j.queue[1].token~=token)) then
+    s.page=0
+  end
+  if old~=AI.job then V.timer(s) else V.status(s) end
+end
+
+local function syncJobs(s,old)
+  if state~=s then return end
+  local was={}
+  for _,j in ipairs(old or {}) do was[j.key]=j end
+  local redraw=false
+  for _,j in ipairs(Daemon.jobs) do
+    local prev=was[j.key]
+    if not prev or prev.state~=j.state or not vim.deep_equal(prev.queue,j.queue) then
+      redraw=true
+      if j.state~="running" or not prev then
+        for _,p in ipairs(s.projects) do
+          if p.path==j.path then
+            local current=S.load(j.path)
+            p.sessions,p.sessionRaw,p.a,p.raw=current.sessions,current.sessionRaw,current.a,current.raw
+            local b=fn.bufnr(j.file)
+            if b>=0 and api.nvim_buf_is_loaded(b) then
+              if vim.bo[b].modified then
+                notify("未保存の編集があります。ディスク上の回答を確認してください",vim.log.levels.WARN)
+              else vim.cmd("silent checktime "..b) end
+            end
+          end
+        end
+      end
+      if j.state~="running" then notify(j.name.." #"..j.id.." · "..(j.error or "完了").." · :LaboJobs") end
+    end
+    if j.notice and (not prev or prev.notice~=j.notice) then notify(j.notice) end
+    was[j.key]=nil
+  end
+  if redraw or next(was) then
+    projectLabels(s)
+    tree(s,s.ids[row(s.w[2])])
+  end
+  reconnect(s)
+end
+
 show=function(s,p,id)
   safe(s)
   if s.p and s.p.path~=p.path then s.model=s.default_model end
@@ -151,23 +209,29 @@ show=function(s,p,id)
   s.session=not opening and d.articles[tostring(id)] or d.active_session
   s.sessionRow=s.session
   s.p,s.id=p,id
+  reconnect(s)
+  local j=Daemon.find(p,id)
+  if j and j.state~="running" then
+    if j.error then notify(j.error.." · :LaboJobs",vim.log.levels.WARN) end
+    Daemon.call({op="seen",key=j.key})
+  end
   api.nvim_win_call(s.w[4],function() vim.cmd.lcd(fn.fnameescape(p.path)) end)
   tree(s)
   V.layout(s)
 end
 projects=function(s,target)
   s.projects=S.list()
-  local labels,pos={},1
+  local pos=1
   for i,p in ipairs(s.projects) do
-    labels[i]="🧪 "..p.name
     if target==p.path then pos=i end
   end
-  V.list(s.w[1],#labels>0 and labels or {" n 新規プロジェクト"},pos)
+  projectLabels(s,pos)
   if target and s.projects[pos] then show(s,s.projects[pos]) end
 end
 local function move(s,p,restore)
   safe(s)
   assert(not AI.job,"回答を待ってください")
+  Daemon.check(p,nil,nil,nil,true)
   for _,b in ipairs(api.nvim_list_bufs()) do
     if vim.bo[b].modified and vim.fs.relpath(p.path,api.nvim_buf_get_name(b)) then error("未保存の編集があります") end
   end
@@ -305,9 +369,7 @@ local function commitAnswer(j,answer)
   local b=fn.bufadd(file)
   fn.bufload(b)
   assert(not vim.bo[b].modified and vim.deep_equal(j.lines,api.nvim_buf_get_lines(b,0,-1,false)),"編集中の記事です")
-  local turn=assert(S.parse(j.lines).turns[j.target])
-  local replacement=vim.list_extend({S.heading("回答",j.target),""},S.body(answer))
-  if turn.stop<#j.lines then table.insert(replacement,"") end
+  local turn,replacement=S.answerLines(j.lines,j.target,answer)
   api.nvim_buf_set_lines(b,turn.start-1,turn.stop,false,replacement)
   api.nvim_buf_call(b,function() vim.cmd("silent write") end)
 end
@@ -393,13 +455,17 @@ send=function(s,d,revision,target)
     else
       assert(doc.turns[#doc.turns].question~="","返信を入力してください")
       assert(doc.answer=="","回答済みです。返信または修正を使用してください")
-      AI.execution(p,s.session,doc.turns[#doc.turns].question)
+      AI.execution(p,s.session,doc.turns[#doc.turns].question,nil,id)
       api.nvim_buf_call(b,function() vim.cmd("silent write") end)
     end
   end
   AI.run(p,id,s.model,revision,V.guard(finish),target,s.session)
   AI.job.source=s.id
   if AI.job.live then s.page=0 end
+  if AI.job.key then
+    projectLabels(s)
+    if d then show(s,p,id) else tree(s) end
+  end
   V.timer(s)
 end
 
@@ -439,7 +505,7 @@ local function conversation(s,revise)
       end
       send(s,nil,instruction,target)
     else
-      AI.execution(p,s.session,text)
+      AI.execution(p,s.session,text,nil,id)
       local tail=vim.list_extend({"",S.heading("返信",n+1),""},S.body(text))
       vim.list_extend(tail,{"",S.heading("回答",n+1),""})
       if n==1 then api.nvim_buf_set_lines(b,doc.start-1,doc.start,false,{S.heading("回答",1)}) end
@@ -455,6 +521,7 @@ local function copySession(p,n,key)
   assert(p and n,"プロジェクトを開いてください")
   assert(not AI.job,"回答を待ってください")
   S.check(p)
+  Daemon.check(p,nil,n)
   local text=key=="yc" and Sessions.command(p,n) or Sessions.id(p,n)
   fn.setreg('"',text)
   if fn.has("clipboard")==1 then fn.setreg("+",text) end
@@ -548,6 +615,7 @@ bind=function(s,i,set)
       s.depth=not s.depth; tree(s,s.ids[row(s.w[2])]); V.layout(s)
     end)
   elseif i==3 then
+    map("J","Open background jobs and history",function() M.jobs() end,function() return Daemon.enabled end)
     local function interactive() return AI.job and AI.job.live end
     map("a","Send instructions to running experiment",Interaction.steer,interactive)
     map("x","Interrupt experiment",function() if interactive() then AI.stop() end end,interactive)
@@ -680,6 +748,51 @@ bind=function(s,i,set)
   navigation(s,i,map)
 end
 
+function M.jobs(models,prefix,default)
+  if not Daemon.enabled then return notify("バックグラウンド実行は無効です") end
+  if not state then M.open(models,prefix,default) end
+  local s=state
+  V.guard(function()
+    local jobs=Daemon.call({op="history"}).jobs
+    if #jobs==0 then return notify("実行履歴はありません") end
+    local labels={completed="完了",interrupted="中断",failed="要確認"}
+    local lines={}
+    for i,j in ipairs(jobs) do
+      local status=labels[j.state] or (j.queue[1] and j.queue[1].title or j.status)
+      lines[i]=("%s  %s  %s #%d  %ds  %s"):format(os.date("%m/%d %H:%M",j.started),status,
+        j.name,j.id,(j.ended or os.time())-j.started,j.cwd)
+    end
+    local b=V.popup("開発履歴 · Enter 記事  d 詳細",lines)
+    local w=api.nvim_get_current_win()
+    V.map(b,"<CR>",function()
+      local j=jobs[row(w)]
+      safe(s)
+      local old=Daemon.jobs
+      Daemon.refresh()
+      syncJobs(s,old)
+      for _,p in ipairs(s.projects) do
+        if p.path==j.path and p.a[j.id] and S.file(p,j.id)==j.file then
+          api.nvim_win_close(w,true)
+          return show(s,p,j.id)
+        end
+      end
+      notify("記事が見つかりません")
+    end)
+    V.map(b,"d",function()
+      local j=jobs[row(w)]
+      local detail=Daemon.call({op="detail",key=j.key})
+      local out={lines[row(w)],"ジョブ "..j.key,"Codex "..(j.thread or "未取得"),""}
+      vim.list_extend(out,j.log)
+      if j.error then vim.list_extend(out,vim.split(j.error,"\n",{plain=true})) end
+      if detail.answer then
+        table.insert(out,"## 回答（保存状況を確認してください）")
+        vim.list_extend(out,vim.split(detail.answer,"\n",{plain=true}))
+      end
+      V.popup("ジョブ詳細 · q 戻る",out)
+    end)
+  end)()
+end
+
 function M.toggle(models,prefix,default)
   if not state then return M.open(models,prefix,default) end
   local ok,err=pcall(safe,state)
@@ -707,6 +820,13 @@ function M.open(models,prefix,default)
     if s.p and vim.fs.dirname(e.file)==s.p.path.."/articles" then tree(s) end
   end})
   require("labo.completion").setup(s)
+  if Daemon.enabled then
+    V.guard(Daemon.refresh)()
+    s.poll=vim.uv.new_timer()
+    s.poll:start(500,500,vim.schedule_wrap(V.guard(function()
+      if state==s then Daemon.poll(V.guard(function(old) syncJobs(s,old) end)) end
+    end)))
+  end
   projects(s)
   tree(s)
   focus(s,1)

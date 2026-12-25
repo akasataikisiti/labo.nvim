@@ -1,6 +1,7 @@
 local S=require("labo.store")
 local Sessions=require("labo.sessions")
 local Experiment=require("labo.experiment")
+local Daemon=require("labo.daemon")
 local M={source_skills={}}
 
 local function requestedSkill(question)
@@ -18,10 +19,12 @@ function M.skills(s)
 end
 
 -- Also called before saving a draft or appending a reply, while both are recoverable.
-function M.execution(p,session,question,revision)
+function M.execution(p,session,question,revision,id)
   if not revision then assert(question~="$experiment","$experiment の後に作業内容を入力してください") end
   local skill=not revision and requestedSkill(question)
-  return Sessions.cwd(p,session,skill=="experiment"),skill
+  local cwd=Sessions.cwd(p,session,skill=="experiment")
+  Daemon.check(p,id,session or p.sessions.active_session,skill=="experiment" and cwd or nil)
+  return cwd,skill
 end
 
 local function prompt(p,id,revision,skill,current,target,bootstrap,cwd)
@@ -121,7 +124,7 @@ function M.run(p,id,model,revision,done,target,session)
   target=target or #current.turns
   assert(not current.invalid and current.turns[target],"会話の区切りを確認してください")
   S.check(p)
-  local cwd,skill=M.execution(p,session,current.turns[target].question,revision)
+  local cwd,skill=M.execution(p,session,current.turns[target].question,revision,id)
   if skill=="experiment" and id>1 then S.read(S.file(p,p.a[id].parent)) end
   local source=skill and skill~="experiment"
   if source then cwd=S.sources(p) end
@@ -144,6 +147,10 @@ function M.run(p,id,model,revision,done,target,session)
     else done(job,answer) end
   end
   if skill=="experiment" then
+    if Daemon.enabled then
+      M.job=Daemon.start(job,cwd,input)
+      return
+    end
     Experiment.start(job,cwd,input,finish)
     M.job=job
     return

@@ -2,7 +2,7 @@ local api,fn,uv=vim.api,vim.fn,vim.uv
 local S=require("labo.store")
 local R=require("labo.sessions")
 local AI=require("labo.ai")
-require("labo").setup({root=fn.tempname(),prefix="s"})
+require("labo").setup({root=fn.tempname(),prefix="s",background=false})
 local p=S.create("実験","test")
 local work,other=fn.tempname().." ' 開発",fn.tempname()
 fn.mkdir(work)

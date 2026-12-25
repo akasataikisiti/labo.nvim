@@ -72,6 +72,10 @@ function V.status(s)
     local request=live.queue[1]
     local lines={request and ("◆ "..request.title.." ("..#live.queue..")") or live.status,
       job.p.sessions.sessions[job.session.index].name.." · #"..job.id}
+    if job.started then
+      local seconds=math.max(0,os.time()-job.started)
+      lines[1]=lines[1]..("  %02d:%02d"):format(math.floor(seconds/60),seconds%60)
+    end
     if request then table.insert(lines,"Enter  内容を確認") end
     for i=#live.log,1,-1 do table.insert(lines,live.log[i]) end
     D.frame(w,"3 実験 · "..job.p.name,"Enter 詳細  a 指示  x 中断",api.nvim_get_current_win()==w)
@@ -140,6 +144,10 @@ function V.timer(s)
     t:start(140,140,vim.schedule_wrap(function()
       if s.timer~=t then return end
       local live=AI.job and AI.job.live
+      if live and AI.job.started and s.tick~=os.time() and (s.page or 0)==0 then
+        s.tick=os.time()
+        return V.status(s)
+      end
       if live and live.dirty then
         live.dirty=false
         if live.queue[1] then s.page=0 end

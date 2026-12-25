@@ -199,6 +199,26 @@ function M.parse(lines)
   result.answer=turn.answer
   return result
 end
+-- Both foreground and detached writers use the same conversation markers.
+function M.answerLines(lines,target,answer)
+  local turn=assert(M.parse(lines).turns[target])
+  local replacement=vim.list_extend({M.heading("回答",target),""},M.body(answer))
+  if turn.stop<#lines then table.insert(replacement,"") end
+  return turn,replacement
+end
+
+function M.saveBackground(p,id,lines,target,answer)
+  local file=M.file(p,id)
+  local turn,replacement=M.answerLines(lines,target,answer)
+  assert(turn.answer=="" and turn.stop==#lines,"既存の回答があります")
+  local result=vim.list_slice(lines,1,turn.start-1)
+  vim.list_extend(result,replacement)
+  assert(vim.deep_equal(lines,M.read(file)),"記事が変更されました")
+  local tmp=file.."."..uv.hrtime()
+  fresh(tmp,result)
+  assert(vim.deep_equal(lines,M.read(file)),"保存中に記事が変更されました")
+  assert(uv.fs_rename(tmp,file))
+end
 function M.title(doc,id)
   local title=doc.title~="" and doc.title or doc.question
   return title:match("^[^\n]+") or (id==1 and "最初の質問" or "無題")
