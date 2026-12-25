@@ -27,20 +27,56 @@ vim.ui.select=function(items,_,cb)
   assert(#items==3 and items[2]:find(work,1,true))
   cb(items[choice],choice)
 end
-local cmd,opts,done
+local cmd,opts,done,sent
 vim.system=function(args,options,cb)
   cmd,opts,done=args,options,cb
-  return {}
+  sent={}
+  return {write=function(_,data)
+    if data then table.insert(sent,vim.json.decode(data)) end
+  end,is_closing=function() return true end}
 end
 local function key(k) api.nvim_feedkeys(api.nvim_replace_termcodes(k,true,false,true),"mx",false) end
-local function check(path,mode)
-  assert(AI.job and opts.cwd==path and cmd[4]==path and cmd[6]==mode)
-  if mode=="workspace-write" then
-    assert(vim.tbl_contains(cmd,"sandbox_workspace_write.network_access=false"))
-    assert(opts.stdin:find(path,1,true))
-  end
-end
 local a="00000000-0000-0000-0000-000000000001"
+local b="00000000-0000-0000-0000-000000000002"
+local thread
+local function emit(msg)
+  local line=vim.json.encode(msg)
+  opts.stdout(nil,line:sub(1,8))
+  opts.stdout(nil,line:sub(9).."\n")
+  local flushed=false
+  vim.schedule(function() flushed=true end)
+  assert(vim.wait(500,function() return flushed end))
+end
+local function event(method,params,id)
+  params.threadId=thread
+  params.turnId="turn"
+  emit({method=method,params=params,id=id})
+end
+local function start(path,mode,id)
+  assert(AI.job and opts.cwd==path and cmd[2]=="app-server" and opts.stdin==true)
+  assert(vim.tbl_contains(cmd,"sandbox_workspace_write.network_access=false"))
+  assert(sent[1].method=="initialize")
+  emit({id=1,result={}})
+  local call=sent[3]
+  assert(sent[2].method=="initialized" and call.method=="thread/"..mode)
+  assert(call.params.cwd==path and call.params.sandbox=="workspace-write")
+  assert(call.params.approvalsReviewer=="user" and call.params.approvalPolicy=="on-request")
+  if mode~="start" then assert(call.params.threadId==a) end
+  thread=id
+  emit({id=2,result={thread={id=id},cwd=path,approvalsReviewer="user",approvalPolicy="on-request",
+    sandbox={type="workspaceWrite",networkAccess=false,writableRoots={}}}})
+  assert(sent[4].method=="turn/start" and sent[4].params.threadId==id)
+  local input=sent[4].params.input[1].text
+  assert(input:find(path,1,true))
+  emit({id=3,result={turn={id="turn"}}})
+  return input
+end
+local function complete()
+  event("item/completed",{item={id="final",type="agentMessage",phase="final_answer",text="実装完了"}})
+  event("thread/tokenUsage/updated",{tokenUsage={total={inputTokens=100,outputTokens=25,cachedInputTokens=4}}})
+  event("turn/completed",{turn={id="turn",status="completed"}})
+  assert(not AI.job)
+end
 local function answer(id)
   done({code=0,stdout=vim.json.encode({type="thread.started",thread_id=id}).."\n"..
     vim.json.encode({type="item.completed",item={type="agent_message",text="完了"}})})
@@ -64,9 +100,39 @@ choice=2
 key("n5")
 assert(api.nvim_get_current_buf()==draft and read().sessions[2].cwd==work)
 key("<C-s>")
-check(work,"workspace-write")
-assert(opts.stdin:find(file,1,true) and not vim.tbl_contains(cmd,"resume"))
-answer(a)
+assert(start(work,"start",a):find(file,1,true))
+event("item/completed",{item={id="msg",type="agentMessage",phase="commentary",text="確認中"}})
+assert(AI.job.live.log[1]=="確認中")
+event("item/commandExecution/requestApproval",{command="echo test",cwd=work,reason="確認"},10)
+event("item/permissions/requestApproval",{permissions={network={enabled=true}}},11)
+key("3<CR>")
+assert(table.concat(api.nvim_buf_get_lines(0,0,-1,false)):find("echo test"))
+key("q")
+assert(#sent==4)
+key("<CR>y")
+assert(sent[5].id==10 and sent[5].result.decision=="accept")
+key("<CR>n")
+assert(sent[6].id==11 and sent[6].result.scope=="turn" and vim.tbl_isempty(sent[6].result.permissions))
+event("item/fileChange/requestApproval",{grantRoot=work},12)
+key("<CR>")
+event("serverRequest/resolved",{requestId=12})
+assert(#sent==6 and #AI.job.live.queue==0)
+event("item/tool/requestUserInput",{questions={
+  {id="a",header="選択",question="色は？",options={{label="青",description="blue"}}},
+  {id="b",header="入力",question="名前は？"}}},13)
+key("<CR>1<CR>")
+api.nvim_buf_set_lines(0,0,-1,false,{"テスト"})
+key("<CR>")
+assert(sent[7].id==13 and sent[7].result.answers.a.answers[1]=="青" and sent[7].result.answers.b.answers[1]=="テスト")
+key("a")
+api.nvim_buf_set_lines(0,0,-1,false,{"追加の指示"})
+key("<CR>")
+assert(sent[8].method=="turn/steer" and sent[8].params.expectedTurnId=="turn")
+emit({id=sent[8].id,result={turnId="turn"}})
+key("4")
+complete()
+assert(S.article(S.load(p.path),2).answer=="実装完了")
+assert(read().sessions[2].total.input_tokens==100)
 assert(R.command(S.load(p.path),2):find(fn.shellescape(work),1,true))
 assert(vim.deep_equal(lines,fn.readfile(file)))
 vim.cmd.Labo()
@@ -74,16 +140,60 @@ vim.cmd.Labo()
 key("<CR>sa")
 api.nvim_buf_set_lines(0,0,-1,false,{"進捗は？"})
 key("<CR>")
-check(work,"read-only")
+assert(opts.cwd==work and cmd[6]=="read-only")
 assert(vim.tbl_contains(cmd,"resume") and cmd[#cmd-1]==a)
 answer(a)
+key("sa")
+api.nvim_buf_set_lines(0,0,-1,false,{"$experiment 続き"})
+key("<CR>")
+start(work,"resume",a)
+event("item/completed",{item={id="async",type="agentMessage",delivery="async",text="確認",
+  questions={{title="色は？",options={"青","赤"}}}}})
+event("item/started",{item={type="fileChange",id="patch",changes={{path="test.lua",kind={type="add"},diff="+text"}}}})
+event("item/fileChange/requestApproval",{itemId="patch"},20)
+key("sp")
+assert(table.concat(api.nvim_buf_get_lines(0,0,-1,false)):find("test.lua",1,true))
+event("item/fileChange/patchUpdated",{itemId="patch",changes={{path="test.lua",kind={type="add"},diff="+updated"}}})
+assert(not AI.job.live.showing and #sent==4)
+key("sp")
+assert(table.concat(api.nvim_buf_get_lines(0,0,-1,false)):find("+updated",1,true))
+key("y")
+assert(sent[5].id==20 and sent[5].result.decision=="accept")
+key("sp2")
+assert(sent[6].method=="turn/steer" and sent[6].params.input[1].text:find("赤"))
+event("item/permissions/requestApproval",{permissions={network={enabled=true}}},21)
+key("spy")
+assert(sent[7].result.scope=="turn" and sent[7].result.permissions.network.enabled)
+event("item/commandExecution/requestApproval",{command="echo test",availableDecisions={"decline"}},22)
+key("sp")
+assert(fn.maparg("y","n")=="")
+key("n")
+assert(sent[8].result.decision=="decline")
+event("item/tool/requestUserInput",{questions={{id="secret",isSecret=true}}},23)
+assert(sent[9].error and #AI.job.live.queue==0)
+event("item/commandExecution/requestApproval",{command="echo test",availableDecisions={"accept","cancel"}},24)
+key("sp")
+assert(api.nvim_get_current_line():find("中断"))
+key("y")
+assert(sent[10].result.decision=="accept")
+complete()
 choice,name,custom=3,"別の実装",other
 key("3[f4tb")
 question()
-check(other,"workspace-write")
-assert(vim.tbl_contains(cmd,"fork") and cmd[#cmd-1]==a)
-assert(opts.stdin:find(S.file(S.load(p.path),2),1,true))
-answer("00000000-0000-0000-0000-000000000002")
+assert(start(other,"fork",b):find(S.file(S.load(p.path),2),1,true))
+event("item/commandExecution/requestApproval",{command="echo test"},14)
+key("spn")
+assert(sent[5].result.decision=="decline")
+key("sx")
+assert(sent[6].method=="turn/interrupt")
+event("turn/completed",{turn={id="turn",status="interrupted"}})
+assert(not AI.job and S.article(S.load(p.path),3).answer=="")
+local latest=S.load(p.path)
+local failed
+AI.run(latest,3,nil,nil,function(_,_,err) failed=err end)
+emit({id=1,result={}})
+emit({id=2,result={approvalsReviewer="auto_review",approvalPolicy="on-request"}})
+assert(not AI.job and failed:find("手動承認") and #sent==3)
 assert(uv.fs_rename(other,other.."-moved"))
 key("tb")
 draft=api.nvim_get_current_buf()

@@ -55,6 +55,7 @@ local function articleFrame(s)
   local j=AI.job
   if j then
     local label=j.revision and " 回答修正中 " or " 回答生成中 "
+    if j.live and j.live.queue[1] then label=" "..j.live.queue[1].title.." · 3 Enter " end
     title=frames[math.floor(vim.uv.now()/140)%10+1]..label..j.p.name.." #"..j.id
   end
   D.frame(w,title,"ta 続き  tb 分岐  Ctrl-s 送信",api.nvim_get_current_win()==w)
@@ -65,6 +66,17 @@ function V.status(s)
   local sessions=s.p and s.p.sessions.sessions
   local w=s.w[3]
   vim.wo[w].cursorline=s.page==2
+  local job=AI.job
+  local live=job and job.live
+  if live and (s.page or 0)==0 then
+    local request=live.queue[1]
+    local lines={request and ("◆ "..request.title.." ("..#live.queue..")") or live.status,
+      job.p.sessions.sessions[job.session.index].name.." · #"..job.id}
+    if request then table.insert(lines,"Enter  内容を確認") end
+    for i=#live.log,1,-1 do table.insert(lines,live.log[i]) end
+    D.frame(w,"3 実験 · "..job.p.name,"Enter 詳細  a 指示  x 中断",api.nvim_get_current_win()==w)
+    return V.list(w,lines)
+  end
   if s.page==2 then
     local lines={}
     for n,v in ipairs(sessions or {}) do
@@ -125,7 +137,16 @@ function V.timer(s)
   if AI.job then
     local t=vim.uv.new_timer()
     s.timer=t
-    t:start(140,140,vim.schedule_wrap(function() if s.timer==t then articleFrame(s) end end))
+    t:start(140,140,vim.schedule_wrap(function()
+      if s.timer~=t then return end
+      local live=AI.job and AI.job.live
+      if live and live.dirty then
+        live.dirty=false
+        if live.queue[1] then s.page=0 end
+        if (s.page or 0)==0 then return V.status(s) end
+      end
+      articleFrame(s)
+    end))
   end
 end
 function V.layout(s)
@@ -191,6 +212,7 @@ function V.help(s,i,items)
   local names={"1 Projects","2 Article tree","3 AI settings","4 Article","5 Memos"}
   if i==3 and s.page==1 then names[i]="3 Token usage"
   elseif i==3 and s.page==2 then names[i]="3 Sessions"
+  elseif i==3 and AI.job and AI.job.live then names[i]="3 Experiment"
   elseif i==5 and s.draft then names[i]="5 Draft"
   elseif i==5 and vim.bo.buftype=="" then names[i]="5 Edit memo" end
   local title="Labo Help · "..names[i]

@@ -4,6 +4,7 @@ local Sessions=require("labo.sessions")
 local Search=require("labo.search")
 local V=require("labo.view")
 local AI=require("labo.ai")
+local Interaction=require("labo.interaction")
 local notify=require("labo.style").notify
 local M={}
 local state
@@ -39,6 +40,8 @@ local function closeSide(s)
 end
 local function dispose(s)
   state=nil
+  local live=AI.job and AI.job.live
+  if live and live.closePopup then live.closePopup() end
   if s.closeHelp then s.closeHelp() end
   if s.hiddenMemo and api.nvim_win_is_valid(s.hiddenMemo) then api.nvim_win_close(s.hiddenMemo,true) end
   if s.timer then s.timer:close(); s.timer=nil end
@@ -396,6 +399,7 @@ send=function(s,d,revision,target)
   end
   AI.run(p,id,s.model,revision,V.guard(finish),target,s.session)
   AI.job.source=s.id
+  if AI.job.live then s.page=0 end
   V.timer(s)
 end
 
@@ -544,10 +548,16 @@ bind=function(s,i,set)
       s.depth=not s.depth; tree(s,s.ids[row(s.w[2])]); V.layout(s)
     end)
   elseif i==3 then
+    local function interactive() return AI.job and AI.job.live end
+    map("a","Send instructions to running experiment",Interaction.steer,interactive)
+    map("x","Interrupt experiment",function() if interactive() then AI.stop() end end,interactive)
     local pages={"AI settings","token usage","sessions"}
     local function cycle(key,step)
       local function target() return ((s.page or 0)+step)%3 end
-      map(key,function() return "Show "..pages[target()+1] end,function()
+      map(key,function()
+        if target()==0 and interactive() then return "Show experiment progress" end
+        return "Show "..pages[target()+1]
+      end,function()
         s.page=target()
         s.sessionRow=s.session
         V.status(s)
@@ -556,7 +566,7 @@ bind=function(s,i,set)
     cycle("[",-1)
     cycle("]",1)
     add({"4"..s.prefix.."m"},"Select AI model in article panel",function() focus(s,4); V.models(s) end)
-    local function sessions() return s.page==2 and s.p end
+    local function sessions() return not interactive() and s.page==2 and s.p end
     local function action(key,desc,run)
       map(key,desc,function()
         if not sessions() then return end
@@ -565,11 +575,16 @@ bind=function(s,i,set)
         run(s.p,row(s.w[3]))
       end,sessions)
     end
-    action("<CR>","Switch to selected session",function(p,n)
+    map("<CR>",function() return interactive() and "Review pending request or progress" or "Switch to selected session" end,function()
+      if interactive() then return Interaction.open() end
+      if not sessions() then return end
+      assert(not AI.job,"回答を待ってください")
+      local p,n=s.p,row(s.w[3])
+      S.check(p)
       Sessions.select(p,n)
       s.session,s.sessionRow=n,n
       V.status(s)
-    end)
+    end,function() return interactive() or sessions() end)
     local labels={n="New session",f="Fork session",r="Rename session"}
     for _,key in ipairs({"n","f","r"}) do
       action(key,labels[key],function(p,n)
@@ -611,6 +626,7 @@ bind=function(s,i,set)
     map(s.prefix.."r","Revise an answer",function() conversation(s,true) end)
     map("<C-s>","Save article and send question",function() send(s) end)
     map(s.prefix.."x","Stop AI generation",AI.stop)
+    map(s.prefix.."p","Review experiment request or progress",Interaction.open,function() return AI.job and AI.job.live end)
     local targets={["["]="parent",["]"]="main child",["{"]="previous sibling",["}"]="next sibling"}
     for _,k in ipairs({"[","]","{","}"}) do
       map(k,"Go to "..targets[k].." article",function()
