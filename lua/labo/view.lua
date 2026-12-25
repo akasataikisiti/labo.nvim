@@ -2,6 +2,7 @@ local api=vim.api
 local D=require("labo.style")
 local AI=require("labo.ai")
 local Sessions=require("labo.sessions")
+local Daemon=require("labo.daemon")
 local V={}
 function V.guard(f)
   return function(...)
@@ -60,16 +61,30 @@ end
 -- Cover panel 4 without replacing its article buffer or moving its cursor.
 function V.hideSession(s)
   local w=s.info
-  s.info=nil
+  s.info,s.infoSession=nil,nil
   if w and api.nvim_win_is_valid(w) then api.nvim_win_close(w,true) end
 end
 
-function V.sessionInfo(s)
-  local p,n=s.p,s.session
+local function resumeCommand(p,n)
+  local session=p.sessions.sessions[n]
+  for _,j in ipairs(Daemon.jobs) do
+    if j.state=="running" and ((j.path==p.path and j.index==n)
+      or (session.codex_id and j.thread==session.codex_id)) then
+      return "実行中です。終了後に再開できます"
+    end
+  end
+  if not session.codex_id then return "初回の送信完了後に表示されます" end
+  local ok,command=pcall(Sessions.command,p,n)
+  return ok and command or "再開できません。作業場所と権限を確認してください"
+end
+
+function V.sessionInfo(s,n)
+  local p=s.p
+  s.infoSession=n
   local session=p.sessions.sessions[n]
   local model,effort,tier=modelSettings(s)
   local approval=session.cwd and Sessions.reviewerLabel(session) or "対象外（Labo プロジェクト）"
-  local lines,headings={"  "..session.name},{1}
+  local lines,headings={"  "..session.name..(n==s.session and "  ● 送信先" or "  （閲覧のみ）")},{1}
   local function section(title,body)
     table.insert(lines,"")
     table.insert(lines,"  "..title)
@@ -79,6 +94,7 @@ function V.sessionInfo(s)
   section("次回の送信設定",{"  モデル    "..model,"  推論      "..effort,"  速度      "..tier})
   section("作業ディレクトリ",{"  "..(session.cwd or p.path)})
   section("実験の承認方式",{"  "..approval})
+  section("ターミナルで再開（一覧の対象行で yc）",{"  "..resumeCommand(p,n)})
   local articles={}
   for id in ipairs(p.a) do
     if p.sessions.articles[tostring(id)]==n then
@@ -147,10 +163,10 @@ function V.status(s)
       if v.cwd then location=location.." · "..Sessions.reviewerLabel(v) end
       lines[n]=(n==s.session and "● " or "  ")..v.name.." ["..location.."]"..pending..(v.cwd and " "..v.cwd or "")
     end
-    D.frame(w,"3 セッション","[ ] 切替  H 操作",api.nvim_get_current_win()==w)
+    D.frame(w,"3 セッション","Enter 詳細  S 送信先  H 操作",api.nvim_get_current_win()==w)
     local pos=s.sessionRow or api.nvim_win_get_cursor(w)[1]
     s.sessionRow=nil
-    if s.info then V.sessionInfo(s) end
+    if s.info then V.sessionInfo(s,s.infoSession) end
     return V.list(w,sessions and lines or {"プロジェクト未選択"},pos)
   end
   if s.page==1 then

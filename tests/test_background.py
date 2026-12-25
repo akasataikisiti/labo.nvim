@@ -161,7 +161,7 @@ def test_background():
     local buf=api.nvim_get_current_buf()
     submit()
     assert(api.nvim_get_current_buf()==buf and not S.load(p.path).a[3])
-    key("3[G<CR>5")
+    key("3[GS5")
     submit()
     assert(AI.job and AI.job.id==3)
     p=S.load(p.path)

@@ -551,11 +551,11 @@ local function search(s,i,key)
     end))
 end
 
-local function selectedSession(s,n)
-  s.session,s.sessionRow=n,n
+local function previewSession(s,n)
+  s.sessionRow=n
   V.hideSession(s)
   if s.zoom then s.zoom=nil; V.layout(s) else V.status(s) end
-  V.sessionInfo(s)
+  V.sessionInfo(s,n)
 end
 
 local function chooseReviewer(s,p,name,cwd,accept)
@@ -579,7 +579,8 @@ local function chooseDirectory(s,p,name,parent)
     local cwd=Sessions.directory(p,location,path)
     local function save(reviewer)
       Sessions.create(p,name,parent,location,path,reviewer,cwd)
-      selectedSession(s,p.sessions.active_session)
+      s.session=p.sessions.active_session
+      previewSession(s,s.session)
     end
     if cwd then chooseReviewer(s,p,name,cwd,save) else save() end
   end
@@ -675,15 +676,18 @@ bind=function(s,i,set)
         run(s.p,row(s.w[3]))
       end,sessions)
     end
-    map("<CR>",function() return interactive() and "Review pending request or progress" or "Switch session and show details" end,function()
+    map("<CR>",function() return interactive() and "Review pending request or progress" or "Preview session without changing send target" end,function()
       if interactive() then return Interaction.open() end
       if not sessions() then return end
       assert(not AI.job,"回答を待ってください")
-      local p,n=s.p,row(s.w[3])
-      S.check(p)
-      Sessions.select(p,n)
-      selectedSession(s,n)
+      S.check(s.p)
+      previewSession(s,row(s.w[3]))
     end,function() return interactive() or sessions() end)
+    action("S","Set session as next send target",function(p,n)
+      Sessions.select(p,n)
+      s.session=n
+      previewSession(s,n)
+    end)
     action("A","Change experiment approval mode",function(p,n)
       local v=p.sessions.sessions[n]
       assert(v.cwd,"実験ディレクトリか自由入力のセッションを選んでください")
