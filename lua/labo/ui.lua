@@ -6,7 +6,8 @@ local V=require("labo.view")
 local AI=require("labo.ai")
 local Daemon=require("labo.daemon")
 local Interaction=require("labo.interaction")
-local notify=require("labo.style").notify
+local Style=require("labo.style")
+local notify=Style.notify
 local M={}
 local state
 local show,bind,projects,send,memos
@@ -147,7 +148,7 @@ local function edit(s,i,file)
 end
 local function projectLabels(s,pos)
   local labels={}
-  for i,p in ipairs(s.projects) do labels[i]="🧪 "..p.name..Daemon.badge(p) end
+  for i,p in ipairs(s.projects) do labels[i]=Style.projectIcon(p.icon).." "..p.name..Daemon.badge(p) end
   V.list(s.w[1],#labels>0 and labels or {" n 新規プロジェクト"},pos or row(s.w[1]))
 end
 
@@ -178,7 +179,7 @@ local function syncJobs(s,old)
         for _,p in ipairs(s.projects) do
           if p.path==j.path then
             local current=S.load(j.path)
-            p.sessions,p.sessionRaw,p.a,p.raw=current.sessions,current.sessionRaw,current.a,current.raw
+            p.sessions,p.sessionRaw,p.a,p.raw,p.icon=current.sessions,current.sessionRaw,current.a,current.raw,current.icon
             local b=fn.bufnr(j.file)
             if b>=0 and api.nvim_buf_is_loaded(b) then
               if vim.bo[b].modified then
@@ -226,6 +227,7 @@ projects=function(s,target)
   s.projects=S.list()
   local pos=1
   for i,p in ipairs(s.projects) do
+    if s.p and s.p.path==p.path then s.p=p end
     if target==p.path then pos=i end
   end
   projectLabels(s,pos)
@@ -607,6 +609,32 @@ bind=function(s,i,set)
   if i==1 then
     local function selected() return s.projects[row(s.w[1])] end
     map("<CR>","Open selected project",function() if selected() then show(s,selected()) end end,selected)
+    map("m","Change project icon",function()
+      local p=selected()
+      if not p then return end
+      local function save(icon)
+        if state~=s or not vim.tbl_contains(s.projects,p) then return end
+        local job=AI.job
+        assert(not job or job.p.path~=p.path or job.p==p or job.key,"回答を待ってください")
+        S.setIcon(p,icon)
+        projectLabels(s)
+      end
+      vim.ui.select(Style.projectIcons,{prompt=p.name.." · マークを選択",format_item=function(item)
+        return Style.projectIcon(item[1]).."  "..item[2]
+      end},V.guard(function(item)
+        if state~=s or not item then return end
+        if item[1]=="custom" then
+          vim.ui.input({prompt="マークを入力（幅2まで）: "},V.guard(function(value)
+            if not value then return end
+            value=vim.trim(value)
+            assert(Style.validIcon(value),"幅1〜2のマークを入力してください")
+            save(value)
+          end))
+        else
+          save(item[1])
+        end
+      end))
+    end,selected)
     map("n","New project",function()
       safe(s)
       vim.ui.input({prompt="プロジェクト名: "},function(title)

@@ -18,6 +18,7 @@ return {
     opts = {
       prefix = "s",
       root = "~/labo_wiki",
+      -- nerd_font = true, -- Nerd Font を使用する場合
       default_model = { id = "gpt-6.3-astra", effort = "low" },
       models = {
         { label = "要約用", id = "gpt-6.3-astra", effort = "low" },
@@ -57,7 +58,7 @@ nvim --clean --cmd 'set rtp^=.' -c 'lua require("labo").setup()' -c Labo
 | パネル1〜4 | `sf` プロジェクト内の記事タイトル検索、`sg` 全文検索 |
 | パネル1〜4 | `sF` 全プロジェクトの記事タイトル検索、`sG` 全文検索 |
 | 一覧 | `Enter` 開く、`q` 終了 |
-| プロジェクト | `n` 新規、`X` ゴミ箱、`U` 復元 |
+| プロジェクト | `n` 新規、`m` マーク変更、`X` ゴミ箱、`U` 復元 |
 | 記事ツリー | `s` 作成順と親子順を切替。● は現在の記事、★ は本線の続き |
 | AI 設定（パネル3） | `[` / `]` で AI 設定・トークン・セッション一覧を切り替え |
 | パネル3 | `J` または `:LaboJobs` で開発中のジョブと履歴を表示。リストで `Enter` 記事、`d` 詳細 |
@@ -75,6 +76,12 @@ nvim --clean --cmd 'set rtp^=.' -c 'lua require("labo").setup()' -c Labo
 | 各パネル | `+` 拡大・復帰 |
 
 `default_model` は起動時とプロジェクト切替時に適用します。省略すると Codex の既定を使います。`sm` で変更しても、同じプロジェクト内では選択を維持します。
+
+## プロジェクトのマークを変える
+
+パネル1で対象にカーソルを合わせて `m` を押し、マークを選びます。開いている記事や送信先は変わりません。「実験（既定）」で元に戻せます。「自由入力」には表示幅1〜2の記号や絵文字を使えます。
+
+ターミナルで Nerd Font を使っている場合は、`opts` に `nerd_font = true` を追加すると、候補と一覧が Nerd Font 表示に切り替わります。`false` で絵文字表示になります。省略時は `vim.g.have_nerd_font == true` の場合のみ有効です。フォントのインストール状況は自動判定しません。自由入力した文字はどちらの設定でもそのまま表示します。
 
 ## ヘルプから操作を実行する
 
@@ -236,6 +243,7 @@ $youtube-learning 09:30〜09:38 の画面に出る数式と日本語の文字を
 
 ```sh
 nvim --clean --headless --cmd 'set rtp^=.' -l tests/storage.lua
+nvim --clean --headless --cmd 'set rtp^=.' -l tests/project_icons.lua
 nvim --clean --headless --cmd 'set rtp^=.' -l tests/minimal.lua
 nvim --clean --headless --cmd 'set rtp^=.' -l tests/sessions.lua
 nvim --clean --headless --cmd 'set rtp^=.' -l tests/session_info.lua

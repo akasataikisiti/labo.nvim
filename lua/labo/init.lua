@@ -25,6 +25,10 @@ function M.setup(opts)
       "labo: default_model.effort は空でない文字列を指定してください")
   end
   local skills=sourceSkills(opts)
+  local nerd=opts.nerd_font
+  if nerd==nil then nerd=vim.g.have_nerd_font==true end
+  assert(type(nerd)=="boolean","labo: nerd_font は true または false を指定してください")
+  require("labo.style").nerd_font=nerd
   require("labo.store").setup(opts.root)
   require("labo.daemon").setup(opts)
   require("labo.ai").source_skills=skills

@@ -54,7 +54,7 @@ function M.load(path)
   local file=path.."/sessions.json"
   local saved=uv.fs_lstat(file) and M.read(file) or nil
   local sessions=saved and Sessions.validate(vim.json.decode(table.concat(saved,"\n"))) or Sessions.initial()
-  return {path=path,name=data.name,a=data.articles,raw=raw,sessions=sessions,sessionRaw=saved}
+  return {path=path,name=data.name,icon=data.icon,a=data.articles,raw=raw,sessions=sessions,sessionRaw=saved}
 end
 function M.list(trash)
   local base=trash and M.root.."/.trash/projects" or M.labs
@@ -103,17 +103,26 @@ function M.sources(p)
   M.check(p)
   return dir(p.path.."/sources")
 end
-function M.recordUsage(p,id,usage)
-  if p.a[id].usage then return end
-  M.check(p)
-  local data=vim.json.decode(table.concat(p.raw,"\n"))
-  data.articles[id].usage=usage
+local function saveProject(p,data)
   local raw={vim.json.encode(data)}
   local path=p.path.."/project.json"
   local tmp=path.."."..uv.hrtime()
   fresh(tmp,raw)
   assert(uv.fs_rename(tmp,path))
-  p.a,p.raw=data.articles,raw
+  p.a,p.raw,p.icon=data.articles,raw,data.icon
+end
+function M.setIcon(p,icon)
+  M.check(p)
+  local data=vim.json.decode(table.concat(p.raw,"\n"))
+  data.icon=icon
+  saveProject(p,data)
+end
+function M.recordUsage(p,id,usage)
+  if p.a[id].usage then return end
+  M.check(p)
+  local data=vim.json.decode(table.concat(p.raw,"\n"))
+  data.articles[id].usage=usage
+  saveProject(p,data)
 end
 function M.add(p,parent,main,lines)
   M.check(p)
@@ -125,7 +134,8 @@ function M.add(p,parent,main,lines)
     a[parent].main_child=id
   end
   a[id]={id=id,parent=parent,file=file,main_child=vim.NIL}
-  local data={version=1,name=p.name,articles=a}
+  local data=vim.json.decode(table.concat(p.raw,"\n"))
+  data.articles=a
   validate(data)
   local raw={vim.json.encode(data)}
   local json=p.path.."/project.json"

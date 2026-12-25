@@ -1,5 +1,32 @@
 local api,fn=vim.api,vim.fn
-local M={ns=api.nvim_create_namespace("labo.style"),icons=true}
+local M={ns=api.nvim_create_namespace("labo.style"),nerd_font=false}
+-- Store preset names so the same project works with either terminal font.
+M.projectIcons={
+  {"lab","実験（既定）","🧪",""},
+  {"code","開発","💻",""},
+  {"robot","ロボット","🤖","󰚩"},
+  {"game","ゲーム","🎮",""},
+  {"book","学習","📚",""},
+  {"video","動画","🎬",""},
+  {"music","音楽","🎵",""},
+  {"art","デザイン","🎨",""},
+  {"web","ウェブ","🌐",""},
+  {"idea","アイデア","💡",""},
+  {"star","お気に入り","⭐",""},
+  {"custom","自由入力","✎",""},
+}
+function M.validIcon(value)
+  if type(value)~="string" or value:find("%c") or vim.trim(value)=="" then return false end
+  local width=fn.strdisplaywidth(value)
+  return width>=1 and width<=2
+end
+function M.projectIcon(key)
+  local col=M.nerd_font and 4 or 3
+  for _,item in ipairs(M.projectIcons) do
+    if item[1]==key then return item[col] end
+  end
+  return M.validIcon(key) and key or M.projectIcons[1][col]
+end
 local links={
   Focus="DiagnosticInfo",Edge="Comment",Heading="Title",Key="Special",Muted="Comment",
   Selection="Visual",AI="Keyword",Link="Underlined",Done="DiagnosticOk",
