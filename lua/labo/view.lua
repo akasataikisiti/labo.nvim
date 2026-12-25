@@ -49,6 +49,62 @@ local function defaults()
   f:close()
   return out
 end
+local function modelSettings(s)
+  s.defaults=s.defaults or defaults()
+  local d,m=s.defaults,s.model or {}
+  local tier=d.service_tier
+  if tier=="priority" or tier=="fast" then tier="Fast" end
+  return m.id or d.model or "Codex の既定",m.effort or d.model_reasoning_effort or "既定",tier or "既定"
+end
+
+-- Cover panel 4 without replacing its article buffer or moving its cursor.
+function V.hideSession(s)
+  local w=s.info
+  s.info=nil
+  if w and api.nvim_win_is_valid(w) then api.nvim_win_close(w,true) end
+end
+
+function V.sessionInfo(s)
+  local p,n=s.p,s.session
+  local session=p.sessions.sessions[n]
+  local model,effort,tier=modelSettings(s)
+  local approval=session.cwd and Sessions.reviewerLabel(session) or "対象外（Labo プロジェクト）"
+  local lines,headings={"  "..session.name},{1}
+  local function section(title,body)
+    table.insert(lines,"")
+    table.insert(lines,"  "..title)
+    table.insert(headings,#lines)
+    vim.list_extend(lines,body)
+  end
+  section("次回の送信設定",{"  モデル    "..model,"  推論      "..effort,"  速度      "..tier})
+  section("作業ディレクトリ",{"  "..(session.cwd or p.path)})
+  section("実験の承認方式",{"  "..approval})
+  local articles={}
+  for id in ipairs(p.a) do
+    if p.sessions.articles[tostring(id)]==n then
+      table.insert(articles,("  #%02d  %s"):format(id,s.titles[id]))
+    end
+  end
+  section("関連記事  "..#articles.." 件",#articles>0 and articles or {"  まだ記事がありません"})
+  local a=s.w[4]
+  local pos=api.nvim_win_get_config(a)
+  local config={relative="editor",row=pos.row,col=pos.col,width=api.nvim_win_get_width(a),
+    height=api.nvim_win_get_height(a),style="minimal",border="rounded",focusable=false,zindex=47}
+  if not s.info or not api.nvim_win_is_valid(s.info) then
+    s.info=api.nvim_open_win(V.buffer(),false,config)
+  else
+    api.nvim_win_set_config(s.info,config)
+  end
+  local b=api.nvim_win_get_buf(s.info)
+  vim.wo[s.info].wrap=true
+  V.list(s.info,lines)
+  api.nvim_buf_clear_namespace(b,D.ns,0,-1)
+  for _,i in ipairs(headings) do
+    api.nvim_buf_set_extmark(b,D.ns,i-1,0,{end_col=#lines[i],hl_group=i==1 and "LaboFocus" or "LaboHeading"})
+  end
+  D.frame(s.info,"4 セッション詳細","4 記事  Esc 閉じる  Ctrl-d/u スクロール",false)
+end
+
 local function articleFrame(s)
   local w=s.w[4]
   if not api.nvim_win_is_valid(w) then return end
@@ -94,6 +150,7 @@ function V.status(s)
     D.frame(w,"3 セッション","[ ] 切替  H 操作",api.nvim_get_current_win()==w)
     local pos=s.sessionRow or api.nvim_win_get_cursor(w)[1]
     s.sessionRow=nil
+    if s.info then V.sessionInfo(s) end
     return V.list(w,sessions and lines or {"プロジェクト未選択"},pos)
   end
   if s.page==1 then
@@ -117,14 +174,8 @@ function V.status(s)
     D.frame(s.w[3],"3 初回推定"..(a and " #"..s.id or ""),"[ ] 切替",api.nvim_get_current_win()==s.w[3])
     return V.list(s.w[3],lines)
   end
-  s.defaults=s.defaults or defaults()
-  local d=s.defaults
-  local m=s.model or {}
-  local tier=d.service_tier
-  if tier=="priority" or tier=="fast" then tier="Fast" end
-  local lines={m.id or d.model or "Codex の既定",
-    "推論  "..(m.effort or d.model_reasoning_effort or "既定"),
-    "速度  "..(tier or "既定")}
+  local model,effort,tier=modelSettings(s)
+  local lines={model,"推論  "..effort,"速度  "..tier}
   if sessions then
     local session=sessions[s.session]
     table.insert(lines,"会話  "..session.name)

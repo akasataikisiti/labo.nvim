@@ -98,12 +98,16 @@ nvim --clean --cmd 'set rtp^=.' -c 'lua require("labo").setup()' -c Labo
 
 | パネル3のセッション一覧 | 操作 |
 |---|---|
-| `j` / `k`、`Enter` | 行を選んで切り替え。● が次の送信先 |
+| `j` / `k`、`Enter` | 次の送信先（●）を切り替え、パネル4にセッション詳細を表示 |
+| `Ctrl+d` / `Ctrl+u` | 詳細を下・上にスクロール |
+| `Esc` / `4` | 詳細を閉じて一覧に残る / 元の記事に戻る |
 | `n` | 履歴を引き継がない会話を登録して選択 |
 | `f` | カーソル行の会話から分岐を登録して選択 |
 | `r` | Labo 内の表示名を変更 |
 | `A` | カーソル行の開発セッションの承認方式を変更（実行中は変更不可） |
 | `yi` / `yc` | カーソル行の ID / ターミナル用の再開コマンドをコピー |
+
+セッション詳細には、次回の送信に使うモデル・推論レベル・速度、作業ディレクトリ、実験の承認方式、関連する記事の番号とタイトルを表示します。モデル設定は現在のプロジェクト内で共通です。関連記事には、各記事の最後の送信先が選択したセッションと一致するものをすべて表示します。詳細を閉じても送信先の選択は維持されます。下書きに戻るには `5` を押します。
 
 `n` と `f` の実行は初回送信まで保留されます。送信前や実行中の会話はコピーできません。パネル4の `yc` と `yi` は記事に記録された会話を優先し、未登録なら選択中の会話を対象にします。
 
@@ -231,6 +235,7 @@ $youtube-learning 09:30〜09:38 の画面に出る数式と日本語の文字を
 nvim --clean --headless --cmd 'set rtp^=.' -l tests/storage.lua
 nvim --clean --headless --cmd 'set rtp^=.' -l tests/minimal.lua
 nvim --clean --headless --cmd 'set rtp^=.' -l tests/sessions.lua
+nvim --clean --headless --cmd 'set rtp^=.' -l tests/session_info.lua
 nvim --clean --headless --cmd 'set rtp^=.' -l tests/experiment.lua
 nvim --clean --headless --cmd 'set rtp^=.' -l tests/completion.lua
 nvim --clean --headless --cmd 'set rtp^=.' -l tests/sources.lua

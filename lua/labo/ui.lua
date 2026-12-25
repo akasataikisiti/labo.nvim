@@ -12,6 +12,7 @@ local state
 local show,bind,projects,send,memos
 local function row(w) return api.nvim_win_get_cursor(w)[1] end
 local function focus(s,i)
+  if i~=3 then V.hideSession(s) end
   if s.zoom and s.zoom~=i then s.zoom=nil end
   api.nvim_set_current_win(s.w[i])
   V.layout(s)
@@ -41,6 +42,7 @@ local function closeSide(s)
 end
 local function dispose(s)
   state=nil
+  V.hideSession(s)
   if s.poll then s.poll:close() end
   local live=AI.job and AI.job.live
   if live and live.closePopup then live.closePopup() end
@@ -81,7 +83,7 @@ end
 local function tree(s,selected)
   local p=s.p
   local labels={}
-  s.ids={}
+  s.ids,s.titles={},{}
   if p then
     local children={}
     for i,v in ipairs(p.a) do
@@ -91,6 +93,7 @@ local function tree(s,selected)
     local function draw(i,depth)
       local v=p.a[i]
       local title=S.title(S.article(p,i),i)
+      s.titles[i]=title
       local prefix=s.depth and string.rep("  ",math.min(6,depth)) or ""
       if i>1 then
         prefix=prefix..(s.depth and "└" or "←"..v.parent)..(p.a[v.parent].main_child==i and "★ " or "  ")
@@ -548,6 +551,13 @@ local function search(s,i,key)
     end))
 end
 
+local function selectedSession(s,n)
+  s.session,s.sessionRow=n,n
+  V.hideSession(s)
+  if s.zoom then s.zoom=nil; V.layout(s) else V.status(s) end
+  V.sessionInfo(s)
+end
+
 local function chooseReviewer(s,p,name,cwd,accept)
   local choices={"手動承認（推奨）","AI 自動審査（本人の確認なしで許可される場合があります）"}
   vim.ui.select(choices,{prompt="$experiment の承認方式 · "..name.." · "..cwd},V.guard(function(choice)
@@ -569,9 +579,7 @@ local function chooseDirectory(s,p,name,parent)
     local cwd=Sessions.directory(p,location,path)
     local function save(reviewer)
       Sessions.create(p,name,parent,location,path,reviewer,cwd)
-      s.session=p.sessions.active_session
-      s.sessionRow=s.session
-      V.status(s)
+      selectedSession(s,p.sessions.active_session)
     end
     if cwd then chooseReviewer(s,p,name,cwd,save) else save() end
   end
@@ -640,6 +648,7 @@ bind=function(s,i,set)
         if target()==0 and interactive() then return "Show experiment progress" end
         return "Show "..pages[target()+1]
       end,function()
+        V.hideSession(s)
         s.page=target()
         s.sessionRow=s.session
         V.status(s)
@@ -649,6 +658,15 @@ bind=function(s,i,set)
     cycle("]",1)
     add({"4"..s.prefix.."m"},"Select AI model in article panel",function() focus(s,4); V.models(s) end)
     local function sessions() return not interactive() and s.page==2 and s.p end
+    local function details() return s.info~=nil end
+    map("<Esc>","Close session details",function() V.hideSession(s) end,details)
+    for _,key in ipairs({"<C-d>","<C-u>"}) do
+      map(key,"Scroll session details "..(key=="<C-d>" and "down" or "up"),function()
+        api.nvim_win_call(s.info or s.w[3],function()
+          vim.cmd.normal({args={api.nvim_replace_termcodes(key,true,false,true)},bang=true})
+        end)
+      end,details)
+    end
     local function action(key,desc,run)
       map(key,desc,function()
         if not sessions() then return end
@@ -657,15 +675,14 @@ bind=function(s,i,set)
         run(s.p,row(s.w[3]))
       end,sessions)
     end
-    map("<CR>",function() return interactive() and "Review pending request or progress" or "Switch to selected session" end,function()
+    map("<CR>",function() return interactive() and "Review pending request or progress" or "Switch session and show details" end,function()
       if interactive() then return Interaction.open() end
       if not sessions() then return end
       assert(not AI.job,"回答を待ってください")
       local p,n=s.p,row(s.w[3])
       S.check(p)
       Sessions.select(p,n)
-      s.session,s.sessionRow=n,n
-      V.status(s)
+      selectedSession(s,n)
     end,function() return interactive() or sessions() end)
     action("A","Change experiment approval mode",function(p,n)
       local v=p.sessions.sessions[n]
@@ -765,7 +782,7 @@ bind=function(s,i,set)
     end
   end
   if i<=3 then map("q","Close Labo",M.close) end
-  map("+","Toggle panel zoom",function() s.zoom=s.zoom~=i and i or nil; V.layout(s) end)
+  map("+","Toggle panel zoom",function() V.hideSession(s); s.zoom=s.zoom~=i and i or nil; V.layout(s) end)
   map("te","Toggle memos",function()
     if i~=5 and s.w[5] and vim.bo[api.nvim_win_get_buf(s.w[5])].modified then return focus(s,5) end
     if s.w[5] then safe(s); closeSide(s) else memos(s) end
@@ -841,6 +858,11 @@ function M.open(models,prefix,default)
     else bind(s,i,function(k,f) V.map(b,k,f) end) end
   end
   api.nvim_create_autocmd("VimResized",{group=s.group,callback=function() V.layout(s) end})
+  api.nvim_create_autocmd("WinEnter",{group=s.group,callback=function()
+    if not s.info then return end
+    local w=api.nvim_get_current_win()
+    if w~=s.w[3] and vim.tbl_contains(s.w,w) then V.hideSession(s) end
+  end})
   api.nvim_create_autocmd("BufWritePost",{group=s.group,pattern="*.md",callback=function(e)
     if s.p and vim.fs.dirname(e.file)==s.p.path.."/articles" then tree(s) end
   end})
