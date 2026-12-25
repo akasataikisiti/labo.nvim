@@ -162,6 +162,10 @@ end
 
 function M.command(p,n)
   local id=M.id(p,n)
-  return "cd "..vim.fn.shellescape(M.cwd(p,n)).." && codex resume -C . --sandbox read-only "..id,id
+  local location=p.sessions.sessions[n].location
+  local write=location=="experiment" or location=="custom"
+  local cwd=vim.fn.shellescape(M.cwd(p,n,write))
+  local sandbox=write and "workspace-write" or "read-only"
+  return "cd "..cwd.." && codex resume -C . --sandbox "..sandbox.." "..id,id
 end
 return M
