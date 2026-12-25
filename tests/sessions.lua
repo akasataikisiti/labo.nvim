@@ -33,6 +33,7 @@ local function submit(text)
 end
 local name
 vim.ui.input=function(_,cb) cb(name) end
+vim.ui.select=function(items,_,cb) cb(items[1],1) end
 assert(read().sessions[1].name=="メイン" and not read().sessions[1].codex_id)
 vim.cmd.Labo()
 key("<CR>")

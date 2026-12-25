@@ -199,11 +199,9 @@ local function panelMaps(s,i,set)
 end
 
 local function skillHelp(s,add)
-  if AI.source_skill then
-    add({"i$"},"Complete skill at question start (Ctrl+n, Ctrl+y)",function()
-      require("labo.completion").start(s)
-    end)
-  end
+  add({"i$"},"Complete skill at question start (Ctrl+n, Ctrl+y)",function()
+    require("labo.completion").start(s)
+  end,function() return #AI.skills(s)>0 end)
 end
 
 local function navigation(s,i,map)
@@ -379,6 +377,7 @@ send=function(s,d,revision,target)
   if d then
     clean(s.w[4])
     assert(not doc.start,"下書きに回答欄は不要です")
+    AI.execution(p,s.session,doc.question)
     vim.list_extend(lines,{"","## 回答",""})
     id=S.add(p,d.parent,d.main,lines)
     closeSide(s)
@@ -391,6 +390,7 @@ send=function(s,d,revision,target)
     else
       assert(doc.turns[#doc.turns].question~="","返信を入力してください")
       assert(doc.answer=="","回答済みです。返信または修正を使用してください")
+      AI.execution(p,s.session,doc.turns[#doc.turns].question)
       api.nvim_buf_call(b,function() vim.cmd("silent write") end)
     end
   end
@@ -435,6 +435,7 @@ local function conversation(s,revise)
       end
       send(s,nil,instruction,target)
     else
+      AI.execution(p,s.session,text)
       local tail=vim.list_extend({"",S.heading("返信",n+1),""},S.body(text))
       vim.list_extend(tail,{"",S.heading("回答",n+1),""})
       if n==1 then api.nvim_buf_set_lines(b,doc.start-1,doc.start,false,{S.heading("回答",1)}) end
@@ -450,8 +451,7 @@ local function copySession(p,n,key)
   assert(p and n,"プロジェクトを開いてください")
   assert(not AI.job,"回答を待ってください")
   S.check(p)
-  local command,id=Sessions.command(p,n)
-  local text=key=="yc" and command or id
+  local text=key=="yc" and Sessions.command(p,n) or Sessions.id(p,n)
   fn.setreg('"',text)
   if fn.has("clipboard")==1 then fn.setreg("+",text) end
   notify(key=="yc" and "再開コマンドをコピーしました" or "セッション ID をコピーしました")
@@ -475,6 +475,37 @@ local function search(s,i,key)
         end
       end
     end))
+end
+
+local function chooseDirectory(s,p,name,parent)
+  local work=S.article(p,1).work
+  local options={"Labo プロジェクト · "..p.path,
+    "実験ディレクトリ · "..(work and work~="" and work or "未設定"),"自由入力"}
+  local function active() return state==s and s.p==p and not AI.job end
+  local function create(location,path)
+    if not active() then return end
+    S.check(p)
+    Sessions.create(p,name,parent,location,path)
+    s.session=p.sessions.active_session
+    s.sessionRow=s.session
+    V.status(s)
+  end
+  vim.ui.select(options,{prompt="Codex の作業場所を選択"},V.guard(function(choice,index)
+    if not active() or not choice then return end
+    index=index or fn.index(options,choice)+1
+    if index==1 then
+      create("project")
+    elseif index==2 then
+      local b=fn.bufnr(S.file(p,1))
+      assert(b<0 or not vim.bo[b].modified,"起点記事を :w で保存してください")
+      assert(S.article(p,1).work==work,"実験ディレクトリが変更されました。選択し直してください")
+      create("experiment")
+    elseif index==3 then
+      vim.ui.input({prompt="作業ディレクトリ（絶対パスまたは ~/）: ",completion="dir"},V.guard(function(path)
+        if path~=nil then create("custom",path) end
+      end))
+    end
+  end))
 end
 
 bind=function(s,i,set)
@@ -550,12 +581,10 @@ bind=function(s,i,set)
           if key=="r" then
             Sessions.rename(p,n,name)
             s.sessionRow=n
+            V.status(s)
           else
-            Sessions.create(p,name,key=="f" and n or nil)
-            s.session=p.sessions.active_session
-            s.sessionRow=s.session
+            chooseDirectory(s,p,name,key=="f" and n or nil)
           end
-          V.status(s)
         end))
       end)
     end
@@ -661,9 +690,7 @@ function M.open(models,prefix,default)
   api.nvim_create_autocmd("BufWritePost",{group=s.group,pattern="*.md",callback=function(e)
     if s.p and vim.fs.dirname(e.file)==s.p.path.."/articles" then tree(s) end
   end})
-  if AI.source_skill then
-    require("labo.completion").setup(s,AI.source_skill)
-  end
+  require("labo.completion").setup(s)
   projects(s)
   tree(s)
   focus(s,1)

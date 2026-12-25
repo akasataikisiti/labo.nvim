@@ -1,4 +1,18 @@
 local M={}
+
+local function sourceSkills(opts)
+  local names=opts.source_skills
+  if names==nil then names={opts.source_skill} end
+  assert(vim.islist(names),"labo: source_skills はスキル名のリストを指定してください")
+  local skills={}
+  for _,name in ipairs(names) do
+    assert(type(name)=="string" and name:match("^[%w_-]+$"),"labo: 資料取得スキル名が不正です")
+    assert(name~="experiment","labo: experiment は作業場所の選択で有効になるため source_skills から外してください")
+    if not vim.tbl_contains(skills,name) then table.insert(skills,name) end
+  end
+  return skills
+end
+
 function M.setup(opts)
   opts=opts or {}
   local prefix=opts.prefix or "<localleader>"
@@ -10,8 +24,9 @@ function M.setup(opts)
     assert(default.effort==nil or type(default.effort)=="string" and vim.trim(default.effort)~="",
       "labo: default_model.effort は空でない文字列を指定してください")
   end
+  local skills=sourceSkills(opts)
   require("labo.store").setup(opts.root)
-  require("labo.ai").source_skill=opts.source_skill
+  require("labo.ai").source_skills=skills
   vim.api.nvim_create_user_command("Labo",function()
     require("labo.ui").toggle(opts.models or {},prefix,default)
   end,{desc="Labo を開く・閉じる"})

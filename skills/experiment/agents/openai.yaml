@@ -1,0 +1,4 @@
+interface:
+  display_name: "Labo 実験開発"
+  short_description: "親記事の仕様書を参照し、選択した実験ディレクトリで実装と動作確認を進める"
+  default_prompt: "Use $experiment to implement and verify the parent article’s specification in the selected Labo development directory."

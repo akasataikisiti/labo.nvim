@@ -69,7 +69,8 @@ function V.status(s)
     local lines={}
     for n,v in ipairs(sessions or {}) do
       local pending=not v.codex_id and (v.parent and " (分岐待ち)" or " (未送信)") or ""
-      lines[n]=(n==s.session and "● " or "  ")..v.name..pending
+      local location=v.location=="experiment" and "実験" or v.location=="custom" and "指定" or "Labo"
+      lines[n]=(n==s.session and "● " or "  ")..v.name.." ["..location.."]"..pending..(v.cwd and " "..v.cwd or "")
     end
     D.frame(w,"3 セッション","[ ] 切替  H 操作",api.nvim_get_current_win()==w)
     local pos=s.sessionRow or api.nvim_win_get_cursor(w)[1]
@@ -105,7 +106,11 @@ function V.status(s)
   local lines={m.id or d.model or "Codex の既定",
     "推論  "..(m.effort or d.model_reasoning_effort or "既定"),
     "速度  "..(tier or "既定")}
-  if sessions then table.insert(lines,"会話  "..sessions[s.session].name) end
+  if sessions then
+    local session=sessions[s.session]
+    table.insert(lines,"会話  "..session.name)
+    table.insert(lines,"作業  "..(session.cwd or s.p.path))
+  end
   local j=AI.job
   if j and j.model~=s.model then
     table.insert(lines,"処理中の設定")

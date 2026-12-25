@@ -30,7 +30,7 @@ function M.start(s)
   api.nvim_feedkeys("i$","n",false)
 end
 
-local function offer(b,col,skill)
+local function offer(b,col,items)
   local old=vim.bo[b].completeopt
   vim.bo[b].completeopt="menuone,noinsert,noselect"
   -- Temporarily bypass insert mappings that would open a second completion menu.
@@ -49,10 +49,10 @@ local function offer(b,col,skill)
       if map.buffer==1 then fn.mapset("i",false,map) end
     end
   end})
-  fn.complete(col,{{word="$"..skill.." ",abbr="$"..skill,menu="[Labo]"}})
+  fn.complete(col,items)
 end
 
-function M.setup(s,skill)
+function M.setup(s)
   api.nvim_create_autocmd("InsertCharPre",{group=s.group,callback=function(ev)
     if vim.v.char~="$" then return end
     local b=ev.buf
@@ -61,7 +61,10 @@ function M.setup(s,skill)
     vim.schedule(function()
       if fn.mode()~="i" or api.nvim_get_current_buf()~=b or fn.line(".")~=line
         or fn.col(".")~=col+2 or api.nvim_get_current_line():sub(col+1,col+1)~="$" then return end
-      offer(b,col+1,skill)
+      local items=vim.tbl_map(function(skill)
+        return {word="$"..skill.." ",abbr="$"..skill,menu="[Labo]"}
+      end,require("labo.ai").skills(s))
+      if #items>0 then offer(b,col+1,items) end
     end)
   end})
 end

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Web 学習資料"
+  short_description: "公開された技術記事や公式ドキュメントを読み、出典とともに学習手順を整理する"
+  default_prompt: "Use $web-learning to explain this public web page with references to the relevant sections."
