@@ -36,7 +36,7 @@ function M.plan(p,id,lines,revision,target,session,parent)
 end
 
 function M.check(p,id,plan)
-  Daemon.check(p,id,plan.request.index,plan.skill=="experiment" and plan.cwd or nil)
+  Daemon.check(p,id,plan.request.index,plan.skill=="experiment" and plan.cwd or nil,nil,plan.skill~="experiment")
 end
 
 function M.stop()
@@ -66,6 +66,30 @@ local function decode(stdout)
     end
   end
   return answer,usage,thread
+end
+-- Use the same CLI permissions and JSONL decoding in the UI and headless workers.
+function M.exec(job,cwd,input,finish)
+  local skill,model,request=job.skill,job.model,job.session
+  local args={"codex","exec","-C",cwd,"--sandbox",skill and "workspace-write" or "read-only"}
+  if skill then
+    vim.list_extend(args,{"-c","sandbox_workspace_write.network_access=true"})
+  end
+  if request.mode~="new" then table.insert(args,request.mode) end
+  vim.list_extend(args,{"--json","--skip-git-repo-check"})
+  if model then
+    vim.list_extend(args,{"--model",model.id})
+    if model.effort then
+      vim.list_extend(args,{"-c","model_reasoning_effort="..vim.json.encode(model.effort)})
+    end
+  end
+  if request.id then table.insert(args,request.id) end
+  table.insert(args,"-")
+  local proc=vim.system(args,{stdin=input,text=true,cwd=cwd},vim.schedule_wrap(function(r)
+    local answer,usage,thread=decode(r.stdout or "")
+    local err=(r.code~=0 or answer=="") and (r.stderr or ""):sub(-500) or nil
+    finish(answer,usage,thread,err)
+  end))
+  job.process=proc
 end
 function M.run(p,id,model,revision,done,target,session,plan)
   assert(not M.job,"処理中です")
@@ -97,35 +121,16 @@ function M.run(p,id,model,revision,done,target,session,plan)
     elseif err then done(job,nil,"失敗 ("..(model and model.id or "Codex")..") "..err)
     else done(job,answer) end
   end
+  if Daemon.enabled and not revision then
+    M.job=Daemon.start(job,cwd,input)
+    return
+  end
   if skill=="experiment" then
-    if Daemon.enabled then
-      M.job=Daemon.start(job,cwd,input)
-      return
-    end
     Experiment.start(job,cwd,input,finish)
     M.job=job
     return
   end
-  local args={"codex","exec","-C",cwd,"--sandbox",skill and "workspace-write" or "read-only"}
-  if source then
-    vim.list_extend(args,{"-c","sandbox_workspace_write.network_access=true"})
-  end
-  if request.mode~="new" then table.insert(args,request.mode) end
-  vim.list_extend(args,{"--json","--skip-git-repo-check"})
-  if model then
-    vim.list_extend(args,{"--model",model.id})
-    if model.effort then
-      vim.list_extend(args,{"-c","model_reasoning_effort="..vim.json.encode(model.effort)})
-    end
-  end
-  if request.id then table.insert(args,request.id) end
-  table.insert(args,"-")
-  local proc=vim.system(args,{stdin=input,text=true,cwd=cwd},vim.schedule_wrap(function(r)
-    local answer,usage,thread=decode(r.stdout or "")
-    local err=(r.code~=0 or answer=="") and (r.stderr or ""):sub(-500) or nil
-    finish(answer,usage,thread,err)
-  end))
-  job.process=proc
+  M.exec(job,cwd,input,finish)
   M.job=job
 end
 return M

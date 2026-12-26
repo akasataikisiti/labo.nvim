@@ -8,7 +8,14 @@ local socket=home.."/jobs.sock"
 local M={jobs={}}
 local version,busy
 function M.setup(opts)
-  M.enabled=opts.background~=false and fn.has("linux")==1
+  local bg=opts.background
+  assert(bg==nil or type(bg)=="boolean" or type(bg)=="table","background は真偽値またはテーブルで指定してください")
+  local config=type(bg)=="table" and bg or {}
+  assert(config.enabled==nil or type(config.enabled)=="boolean","background.enabled は真偽値で指定してください")
+  M.enabled=bg~=false and config.enabled~=false and fn.has("linux")==1
+  M.limit=config.max_concurrent
+  if M.limit==nil then M.limit=3 end
+  assert(type(M.limit)=="number" and M.limit>=1 and M.limit%1==0,"background.max_concurrent は正の整数で指定してください")
   M.notify=opts.desktop_notifications~=false
   M.systemd=opts.systemd~=false
   M.jobs,version={},nil
@@ -87,16 +94,19 @@ function M.call(args)
   return result
 end
 
-function M.check(p,id,index,cwd,move)
-  if not M.enabled or (not cwd and not available()) then return end
+function M.check(p,id,index,cwd,move,question)
+  if not M.enabled or (not cwd and not available() and not question) then return end
   local session=p.sessions.sessions[index]
-  M.call({op="check",path=p.path,id=id,index=index,cwd=cwd,move=move,thread=session and session.codex_id})
+  local response=M.call({op="check",path=p.path,id=id,index=index,cwd=cwd,move=move,
+    question=question,thread=session and session.codex_id})
+  assert(not question or response.questions,"旧管理サービスが起動中です。実行中の開発完了後に全 Labo を閉じ、2分後に開いてください")
 end
 
 function M.start(job,cwd,input)
   local p,r=job.p,job.session
   local git=require("labo.git")
-  local j=M.call({op="start",path=p.path,name=p.name,id=job.id,index=r.index,cwd=cwd,
+  local j=M.call({op=job.skill=="experiment" and "start" or "question",
+    skill=job.skill,limit=M.limit,path=p.path,name=p.name,id=job.id,index=r.index,cwd=cwd,
     gitAnswer=git.available() and git.auto.after_answer,
     session=r,thread=r.mode=="resume" and r.id or nil,model=job.model,prompt=input,
     target=job.target,file=S.file(p,job.id),lines=job.lines,notify=M.notify}).job
@@ -109,6 +119,8 @@ function M.proxy(p,j,previous)
   local job=previous and previous.key==j.key and previous or
     {key=j.key,id=j.id,started=j.started,session={index=j.index},live={queue={},cwd=j.cwd}}
   job.p=p
+  job.question=j.question
+  job.waiting=j.waiting
   local live=job.live
   local queue={}
   for _,q in ipairs(j.queue) do
@@ -125,7 +137,9 @@ function M.proxy(p,j,previous)
     if live.showing==q then live.closePopup() end
     for i,v in ipairs(live.queue) do if v==q then table.remove(live.queue,i); break end end
   end
-  live.steer=function(text) M.call({op="steer",key=j.key,text=text}) end
+  if not j.question and not j.waiting then
+    live.steer=function(text) M.call({op="steer",key=j.key,text=text}) end
+  else live.steer=nil end
   live.stop=function() M.call({op="stop",key=j.key}) end
   return job
 end
@@ -146,9 +160,14 @@ function M.badge(p,id)
   if not j then return "" end
   if j.state=="running" then
     local q=j.queue[1]
-    return q and (" ["..q.title.."]") or " ⟳"
+    if q then return " ["..q.title.."]" end
+    if id then return j.waiting and " …" or " ⟳" end
+    if j.waiting then return " … 順番待ち" end
+    return " ⟳ "..(j.status=="保存中" and j.status or j.question and j.status or "開発中")
   end
-  return j.state=="completed" and " ✓" or j.state=="failed" and " ✗" or " ■"
+  if j.state=="interrupted" then return id and " ■" or " ■ 中断" end
+  if j.error or j.state=="failed" then return id and " ✗" or " ✗ 要確認" end
+  return id and " ✓" or j.question and " ✓ 回答完了" or " ✓ 開発完了"
 end
 
 function M.refresh()

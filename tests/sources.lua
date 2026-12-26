@@ -1,7 +1,7 @@
 local S=require("labo.store")
 local AI=require("labo.ai")
 local root=vim.fn.tempname()
-require("labo").setup({root=root,source_skill="youtube-learning"})
+require("labo").setup({background=false,root=root,source_skill="youtube-learning"})
 local p=S.create("動画","video")
 local src=p.path.."/sources"
 local question="$youtube-learning 参照URLの動画を要約して"
@@ -25,11 +25,11 @@ run(3)
 assert(cwd==p.path and vim.tbl_contains(args,"resume") and vim.tbl_contains(args,"read-only") and not input:find("$youtube-learning",1,true))
 run(2,"整形")
 assert(cwd==p.path and vim.tbl_contains(args,"resume") and vim.tbl_contains(args,"read-only"))
-require("labo").setup({root=root})
+require("labo").setup({background=false,root=root})
 run(2)
 assert(cwd==p.path and vim.tbl_contains(args,"resume") and vim.tbl_contains(args,"read-only"))
 local function setup(skills)
-  require("labo").setup({root=root,source_skills=skills,response={math=true}})
+  require("labo").setup({background=false,root=root,source_skills=skills,response={math=true}})
 end
 assert(not pcall(setup,"web-learning"))
 assert(not pcall(setup,{"experiment"}))
@@ -55,7 +55,7 @@ for _,text in ipairs({"本文の途中 $web-learning 説明","$web-learning-othe
   assert(cwd==p.path and vim.tbl_contains(args,"read-only"))
   assert(not vim.tbl_contains(args,"sandbox_workspace_write.network_access=true"))
 end
-local function style(response) require("labo").setup({root=root,response=response}) end
+local function style(response) require("labo").setup({background=false,root=root,response=response}) end
 for _,bad in ipairs({"bad",{math="yes"},{mermaid=1},{instructions={}}}) do
   assert(not pcall(style,bad))
 end

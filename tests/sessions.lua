@@ -5,7 +5,7 @@ local AI=require("labo.ai")
 local copied
 vim.g.clipboard={name="test",copy={["+"]=function(l) copied=l[1] end,["*"]=function() end},
   paste={["+"]=function() return {{},"v"} end,["*"]=function() return {{},"v"} end}}
-require("labo").setup({root=fn.tempname(),prefix="s"})
+require("labo").setup({background=false,root=fn.tempname(),prefix="s"})
 local path=S.create("テスト","test ' folder").path
 local function read() return S.load(path).sessions end
 local a="00000000-0000-0000-0000-000000000001"

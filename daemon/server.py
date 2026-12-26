@@ -28,6 +28,7 @@ class Server:
     def __init__(self, home, nvim):
         self.nvim = nvim
         self.active = {}
+        self.pending = {}
         self.lock = asyncio.Lock()
         self.changed()
         self.db = sqlite3.connect(home / "jobs.sqlite3")
@@ -36,7 +37,7 @@ class Server:
             data TEXT, answer TEXT)""")
         for key, data in self.db.execute("SELECT id,data FROM jobs WHERE state='running'").fetchall():
             job = json.loads(data)
-            job.update(error="管理サービスとの接続が失われました。開発先を確認してください",
+            job.update(error="管理サービスとの接続が失われました。記事と作業先を確認してください", waiting=False,
                        ended=int(time.time()))
             self.db.execute("UPDATE jobs SET state='interrupted',data=? WHERE id=?",
                             (json.dumps(job, ensure_ascii=False), key))
@@ -70,9 +71,26 @@ class Server:
             same_project = j["path"] == args["path"]
             same_target = j["id"] == args.get("id") or j["index"] == args.get("index")
             same_thread = args.get("thread") and args["thread"] == j.get("thread")
-            if ((same_project and (args.get("move") or same_target)) or same_thread
-                    or (cwd and overlaps(cwd, j["cwd"]))):
+            both_questions = args.get("question") and j.get("question")
+            if ((same_project and (args.get("move") or same_target or both_questions)) or same_thread
+                    or (cwd and not both_questions and overlaps(cwd, j["cwd"]))):
                 raise ValueError(f'実行中の作業と重なります · {j["name"]} #{j["id"]} · {j["cwd"]}')
+
+    def dispatch(self, root):
+        # Reserve a slot before yielding to asyncio. Pending prompts stay in memory.
+        running = sum(1 for j, _ in self.active.values() if j["root"] == root and not j["waiting"])
+        for key in list(self.pending):
+            job, _ = self.active[key]
+            if job["root"] != root:
+                continue
+            args = self.pending[key]
+            if running >= args.get("limit", 3):
+                break
+            self.pending.pop(key)
+            job.update(waiting=False, status="起動中")
+            self.record(job)
+            asyncio.create_task(self.supervise(job, args))
+            running += 1
 
     async def notify(self, j, message):
         if not j["notify"] or not shutil.which("notify-send"):
@@ -93,6 +111,8 @@ class Server:
                 stderr=asyncio.subprocess.DEVNULL, limit=LIMIT)
             self.active[key] = job, proc
             proc.stdin.write(line(args))
+            if job.get("stopping"):
+                proc.stdin.write(line({"op": "stop"}))
             while True:
                 raw = await proc.stdout.readline()
                 if not raw:
@@ -133,7 +153,9 @@ class Server:
                 job["error"] = "中断しました"
             self.record(job, state, answer if state != "completed" else None)
             self.active.pop(key)
-            await self.notify(job, {"completed": "完了", "interrupted": "中断"}.get(state, "要確認 · :LaboJobs"))
+            self.dispatch(job["root"])
+            message = "要確認 · :LaboJobs" if job.get("error") else "完了"
+            await self.notify(job, "中断" if state == "interrupted" else message)
 
     def handle(self, a):
         self.last_request = time.monotonic()
@@ -154,24 +176,43 @@ class Server:
             self.db.commit()
             self.changed()
             return {}
-        if op in ("start", "check"):
+        if op in ("start", "question", "check"):
+            if op != "check":
+                a["question"] = op == "question"
+                if type(a.get("limit", 3)) is not int or a.get("limit", 3) < 1:
+                    raise ValueError("同時実行数を確認してください")
             self.check(a)
             if op == "check":
-                return {}
+                return dict(questions=True)
             key = secrets.token_hex(16)
             job = {k: a[k] for k in ("root", "path", "name", "id", "index", "cwd", "notify", "file")}
-            job.update(key=key, started=int(time.time()), status="起動中", state="running",
+            job.update(key=key, started=int(time.time()), status="順番待ち", state="running",
+                       question=a["question"], skill=a.get("skill"), waiting=True,
                        queue=[], log=[], thread=a.get("thread"))
             for old in self.history(root, False):
                 if old["path"] == job["path"] and old["id"] == job["id"]:
                     self.db.execute("UPDATE jobs SET seen=1 WHERE id=?", (old["key"],))
             self.record(job)
             self.active[key] = job, None
-            asyncio.create_task(self.supervise(job, a))
+            self.pending[key] = a
+            self.dispatch(root)
             return dict(job=job)
         job, proc = self.active.get(a["key"], (None, None))
-        if not job or job["root"] != root or not proc or job["status"] == "保存中":
+        if not job or job["root"] != root or job["status"] == "保存中":
             raise ValueError("ジョブは起動中または終了済みです")
+        if op == "stop" and job["waiting"]:
+            self.pending.pop(job["key"])
+            self.active.pop(job["key"])
+            job.update(waiting=False, ended=int(time.time()), error="待機中に中断しました")
+            self.record(job, "interrupted")
+            asyncio.create_task(self.notify(job, "中断"))
+            self.dispatch(root)
+            return {}
+        if op == "stop" and not proc:
+            job["stopping"] = True
+            return {}
+        if not proc or (job["question"] and op != "stop"):
+            raise ValueError("このジョブには追加指示を送れません")
         if op not in ("respond", "stop", "steer"):
             raise ValueError("不明な操作です")
         if op == "respond":

@@ -11,7 +11,7 @@ fn.mkdir(vim.env.CODEX_HOME)
 fn.writefile({'model = "demo"', 'model_reasoning_effort = "persistent"', 'service_tier = "priority"',
   '[profiles.other]', 'model = "ignored"'},vim.env.CODEX_HOME.."/config.toml")
 vim.g.maplocalleader=","
-require("labo").setup({root=root,prefix="s",models={{label="Test",id="test-model",effort="low"},{label="Test",id="test-model",effort="medium"}}})
+require("labo").setup({background=false,root=root,prefix="s",models={{label="Test",id="test-model",effort="low"},{label="Test",id="test-model",effort="medium"}}})
 local function key(k)
   api.nvim_feedkeys(api.nvim_replace_termcodes(k,true,false,true),"mx",false)
 end

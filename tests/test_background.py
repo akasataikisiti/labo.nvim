@@ -28,6 +28,31 @@ def test_background():
     thread=str(uuid.uuid4())
     def send(**kw):print(json.dumps(kw),flush=True)
     def event(method,**kw):send(method=method,params=dict(threadId=thread,turnId="t",**kw))
+    if sys.argv[1]=="exec":
+     import time
+     from pathlib import Path
+     source=Path.cwd().name=="sources"
+     name=Path.cwd().parts[-2 if source else -1]
+     home=Path.home()
+     assert sys.argv[sys.argv.index("-C")+1]==cwd
+     assert sys.argv[sys.argv.index("--sandbox")+1]==("workspace-write" if source else "read-only")
+     assert ("sandbox_workspace_write.network_access=true" in sys.argv)==source
+     assert sys.stdin.read().strip()
+     if "resume" in sys.argv: thread=sys.argv[-2]
+     send(type="thread.started",thread_id=thread)
+     (home/(name+".started")).touch()
+     for _ in range(500):
+      if (home/("mixed-ready" if name=="First" else "release")).exists():break
+      time.sleep(.05)
+     text="ANSWER "+name
+     if name=="Video":
+      frame=Path("youtube/PVturGHt_4Y/frames/30-38-1fps/001.jpg")
+      frame.parent.mkdir(parents=True)
+      frame.write_bytes(bytes([255,216,255,217]))
+      text="![image]("+str(frame)+")"
+     send(type="item.completed",item=dict(type="agent_message",text=text))
+     send(type="turn.completed",usage=dict(input_tokens=100,output_tokens=10))
+     sys.exit()
     for line in sys.stdin:
      m=json.loads(line)
      op=m.get("method")
@@ -77,7 +102,9 @@ def test_background():
         path.write_text('''
     local root=vim.env.LABO_TEST
     local fn,api=vim.fn,vim.api
-    require("labo").setup({root=root.."/wiki",prefix="s",systemd=false,git={enabled=true,auto_commit={after_answer=true}}})
+    require("labo").setup({root=root.."/wiki",prefix="s",systemd=false,
+      source_skills={"web-learning","youtube-learning"},background={enabled=true,max_concurrent=3},
+      git={enabled=true,auto_commit={after_answer=true}}})
     local S=require("labo.store")
     local R=require("labo.sessions")
     local AI=require("labo.ai")
@@ -182,6 +209,113 @@ def test_background():
     assert(S.article(current,3).answer=="DONE "..dir)
     assert(current.sessions.sessions[2].codex_id~=current.sessions.sessions[3].codex_id)
     assert(table.concat(api.nvim_buf_get_lines(0,0,-1,false)):find("DONE",1,true))
+    ''')
+    run('''
+    local names={"Math","Web","Cancel","Video","Skip"}
+    local questions={Web="$web-learning test",Video="$youtube-learning test"}
+    for _,name in ipairs(names) do
+      local p=S.create(name,name)
+      local lines=vim.deepcopy(S.init)
+      lines[7]=questions[name] or "test"
+      fn.writefile(lines,S.file(p,1))
+    end
+    vim.cmd.Labo()
+    for i,name in ipairs(names) do
+      key("1")
+      assert(fn.search(" "..name,"w")>0)
+      key("<CR><C-s>")
+      assert(AI.job and AI.job.question and AI.job.p.name==name)
+      assert(AI.job.waiting==(i>3))
+    end
+    wait(function() return fn.filereadable(root.."/Cancel.started")==1 and
+      fn.filereadable(root.."/Web.started")==1 and fn.filereadable(root.."/Math.started")==1 end)
+    assert(fn.filereadable(root.."/Video.started")==0)
+    assert(not pcall(D.check,S.load(S.labs.."/Math"),2,2,nil,nil,true))
+    key("1")
+    wait(function()
+      local text=table.concat(api.nvim_buf_get_lines(0,0,-1,false))
+      return text:find("順番待ち") and text:find("回答生成中") and text:find("Web資料取得中")
+    end)
+    vim.cmd.LaboJobs()
+    assert(fn.search("Skip #1","w")>0)
+    key("x")
+    assert(fn.search(" Cancel","w")>0)
+    key("<CR>sx")
+    wait(function() return fn.filereadable(root.."/Video.started")==1 end)
+    ''')
+    # A new frontend sees the same queue. All remaining jobs finish without one.
+    run('''
+    vim.cmd.Labo()
+    assert(fn.search(" Video","w")>0)
+    key("<CR>")
+    assert(AI.job.question and not AI.job.live.steer)
+    assert(not pcall(D.check,S.load(S.labs.."/Web"),2,2,nil,nil,true))
+    ''')
+    (root/"release").touch()
+    for _ in range(160):
+        with sqlite3.connect(root/"labo.nvim/jobs.sqlite3") as db:
+            if not db.execute("SELECT 1 FROM jobs WHERE state='running'").fetchone():
+                break
+        time.sleep(.05)
+    assert not (root/"Skip.started").exists()
+    run('''
+    local p=S.load(S.labs.."/Math")
+    assert(S.article(p,1).answer=="ANSWER Math" and p.a[1].usage)
+    assert(S.article(S.load(S.labs.."/Web"),1).answer=="ANSWER Web")
+    assert(S.article(S.load(S.labs.."/Cancel"),1).answer=="")
+    local files=vim.system({"git","-C",S.root,"ls-tree","-r","--name-only","HEAD"}):wait().stdout
+    for _,name in ipairs({"Math","Web","Video"}) do assert(files:find("labs/"..name.."/articles/init.md",1,true)) end
+    assert(files:find("Video/articles/assets/youtube-",1,true) and not files:find("/sources/"))
+    local thread=p.sessions.sessions[1].codex_id
+    vim.cmd.Labo()
+    assert(fn.search(" Math","w")>0)
+    key("<CR>sa")
+    api.nvim_buf_set_lines(0,0,-1,false,{"followup"})
+    key("<CR>")
+    assert(AI.job.question)
+    wait(function() return not AI.job end)
+    assert(#S.article(p,1).turns==2 and S.load(p.path).sessions.sessions[1].codex_id==thread)
+    for _,k in ipairs({"ta","tb"}) do
+      key(k)
+      api.nvim_buf_set_lines(0,-2,-1,false,{"next"})
+      key("<C-s>")
+      assert(AI.job.question)
+      local id=AI.job.id
+      wait(function() return not AI.job end)
+      assert(S.article(S.load(p.path),id).answer=="ANSWER Math")
+    end
+    ''')
+    run('''
+    local dev=project("Dev")
+    local function question(name)
+      local p=S.create(name,name)
+      local lines=vim.deepcopy(S.init)
+      lines[7]="mixed"
+      fn.writefile(lines,S.file(p,1))
+      return p
+    end
+    local first,second=question("First"),question("Second")
+    D.setup({systemd=false,background={max_concurrent=2}})
+    vim.cmd.Labo()
+    local function submit(name)
+      key("1")
+      assert(fn.search(" "..name.." ","w")>0)
+      key("<CR><C-s>")
+      assert(AI.job and AI.job.p.name==name)
+    end
+    submit("Dev")
+    wait(function() return AI.job.live.queue[1] end)
+    submit("First")
+    assert(not AI.job.waiting)
+    submit("Second")
+    assert(AI.job.waiting)
+    fn.writefile({},root.."/mixed-ready")
+    wait(function() return not AI.job end)
+    assert(S.article(first,1).answer=="ANSWER First")
+    assert(S.article(second,1).answer=="ANSWER Second")
+    assert(D.find(dev,1).queue[1])
+    D.call({op="stop",key=D.find(dev,1).key})
+    wait(function() return D.find(dev,1).state=="interrupted" end)
     ''')
     with sqlite3.connect(root/"labo.nvim/jobs.sqlite3") as db:
         assert db.execute("SELECT count(*) FROM jobs WHERE state='running'").fetchone()[0]==0

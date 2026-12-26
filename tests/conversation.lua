@@ -1,7 +1,7 @@
 local api,fn=vim.api,vim.fn
 local S=require("labo.store")
 local AI=require("labo.ai")
-require("labo").setup({root=fn.tempname(),prefix="s",source_skill="youtube-learning",
+require("labo").setup({background=false,root=fn.tempname(),prefix="s",source_skill="youtube-learning",
   response={math=true,mermaid=true,instructions="用語を説明\n具体例も提示"}})
 local p=S.create("test","demo")
 fn.writefile({"# やりたいこと","## 最初の質問","$youtube-learning 要約","## 回答","どの言語？"},S.file(p,1))

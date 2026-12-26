@@ -128,6 +128,7 @@ local function articleFrame(s)
   local j=AI.job
   if j then
     local label=j.revision and " 回答修正中 " or " 回答生成中 "
+    if j.live then label=" "..(j.waiting and "順番待ち" or j.question and j.live.status or "開発中").." " end
     if j.live and j.live.queue[1] then label=" "..j.live.queue[1].title.." · 3 Enter " end
     title=frames[math.floor(vim.uv.now()/140)%10+1]..label..j.p.name.." #"..j.id
   end
@@ -145,14 +146,14 @@ function V.status(s)
     local request=live.queue[1]
     local session=job.p.sessions.sessions[job.session.index]
     local lines={request and ("◆ "..request.title.." ("..#live.queue..")") or live.status,
-      Sessions.reviewerLabel(session).." · "..session.name.." · #"..job.id}
+      (job.question and "" or Sessions.reviewerLabel(session).." · ")..session.name.." · #"..job.id}
     if job.started then
       local seconds=math.max(0,os.time()-job.started)
       lines[1]=lines[1]..("  %02d:%02d"):format(math.floor(seconds/60),seconds%60)
     end
     if request then table.insert(lines,"Enter  内容を確認") end
     for i=#live.log,1,-1 do table.insert(lines,live.log[i]) end
-    D.frame(w,"3 実験 · "..job.p.name,"Enter 詳細  a 指示  x 中断",api.nvim_get_current_win()==w)
+    D.frame(w,(job.question and "3 質問 · " or "3 実験 · ")..job.p.name,live.steer and "Enter 詳細  a 指示  x 中断" or "Enter 詳細  x 中断",api.nvim_get_current_win()==w)
     return V.list(w,lines)
   end
   if s.page==2 then
@@ -291,7 +292,7 @@ function V.help(s,i,items)
   local names={"1 Projects","2 Article tree","3 AI settings","4 Article","5 Memos"}
   if i==3 and s.page==1 then names[i]="3 Token usage"
   elseif i==3 and s.page==2 then names[i]="3 Sessions"
-  elseif i==3 and AI.job and AI.job.live then names[i]="3 Experiment"
+  elseif i==3 and AI.job and AI.job.live then names[i]=AI.job.question and "3 Question" or "3 Experiment"
   elseif i==5 and s.draft then names[i]="5 Draft"
   elseif i==5 and vim.bo.buftype=="" then names[i]="5 Edit memo" end
   local title="Labo Help · "..names[i]

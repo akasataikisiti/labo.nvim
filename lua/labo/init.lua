@@ -40,7 +40,7 @@ function M.setup(opts)
   end,{desc="Labo を開く・閉じる"})
   vim.api.nvim_create_user_command("LaboJobs",function()
     require("labo.ui").jobs(opts.models,prefix,default)
-  end,{desc="Labo の開発状況と実行履歴"})
+  end,{desc="Labo の質問・開発の状況と実行履歴"})
   vim.api.nvim_create_autocmd("VimLeavePre",{
     group=vim.api.nvim_create_augroup("LaboExit",{clear=true}),
     callback=function()

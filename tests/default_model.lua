@@ -7,6 +7,7 @@ local opts={
 }
 if arg[1] then opts=dofile(arg[1])[1].opts end
 opts.root=vim.fn.tempname()
+opts.background=false
 require("labo").setup(opts)
 local S=require("labo.store")
 S.create("A","a")

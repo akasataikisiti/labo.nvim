@@ -21,7 +21,7 @@ end
 
 function M.steer()
   local live=AI.job and AI.job.live
-  if not live then return end
+  if not live or not live.steer then return end
   popup(live,nil,"追加指示 · "..AI.job.p.name.." #"..AI.job.id,nil,function(text)
     live.steer(text)
   end)
@@ -123,10 +123,11 @@ function M.open()
   if not q then
     local lines={live.cwd,"",live.status}
     vim.list_extend(lines,live.log)
-    local b,w=popup(live,nil,"実験の進捗",lines)
+    local title=AI.job.question and "質問の進捗" or "実験の進捗"
+    local b,w=popup(live,nil,title,lines)
     api.nvim_win_set_cursor(w,{#lines,0})
-    V.map(b,"a",M.steer)
-    D.frame(w,"実験の進捗","a 追加指示  q 戻る")
+    if live.steer then V.map(b,"a",M.steer) end
+    D.frame(w,title,live.steer and "a 追加指示  q 戻る" or "q 戻る")
   elseif q.async or q.method=="item/tool/requestUserInput" then
     question(live,q)
   else

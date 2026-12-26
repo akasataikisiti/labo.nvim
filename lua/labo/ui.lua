@@ -204,12 +204,13 @@ local function syncJobs(s,old)
   if state~=s then return end
   local was={}
   for _,j in ipairs(old or {}) do was[j.key]=j end
-  local redraw=false
+  local redraw,filesChanged=false,false
   for _,j in ipairs(Daemon.jobs) do
     local prev=was[j.key]
-    if not prev or prev.state~=j.state or not vim.deep_equal(prev.queue,j.queue) then
+    if not prev or prev.state~=j.state or prev.status~=j.status or not vim.deep_equal(prev.queue,j.queue) then
       redraw=true
       if j.state~="running" or not prev then
+        filesChanged=true
         for _,p in ipairs(s.projects) do
           if p.path==j.path then
             local current=S.load(j.path)
@@ -229,7 +230,7 @@ local function syncJobs(s,old)
     was[j.key]=nil
   end
   if redraw or next(was) then
-    refreshGit(s)
+    if filesChanged then refreshGit(s) else projectLabels(s) end
     tree(s,s.ids[row(s.w[2])])
   end
   reconnect(s)
@@ -833,15 +834,15 @@ bind=function(s,i,set)
       action(key,copyLabels[key],function(p,n) copySession(p,n,key) end)
     end
     group("Jobs")
-    map("a","Send instructions to running experiment",Interaction.steer,interactive)
-    map("x","Interrupt experiment",function() if interactive() then AI.stop() end end,interactive)
+    map("a","Send instructions to running experiment",Interaction.steer,function() return interactive() and AI.job.live.steer~=nil end)
+    map("x","Interrupt current job",function() if interactive() then AI.stop() end end,interactive)
     map("J","Open background jobs and history",function() M.jobs() end,function() return Daemon.enabled end)
     group("AI")
     local pages={"AI settings","token usage","sessions"}
     local function cycle(key,step)
       local function target() return ((s.page or 0)+step)%3 end
       map(key,function()
-        if target()==0 and interactive() then return "Show experiment progress" end
+        if target()==0 and interactive() then return "Show job progress" end
         return "Show "..pages[target()+1]
       end,function()
         V.hideSession(s)
@@ -877,7 +878,7 @@ bind=function(s,i,set)
     end
     group("AI")
     map(s.prefix.."m","Select AI model",function() V.models(s) end)
-    map(s.prefix.."p","Review experiment request or progress",Interaction.open,function() return AI.job and AI.job.live end)
+    map(s.prefix.."p","Review job request or progress",Interaction.open,function() return AI.job and AI.job.live end)
     map(s.prefix.."x","Stop AI generation",AI.stop)
     group("Navigate")
     local targets={["["]="parent",["]"]="main child",["{"]="previous sibling",["}"]="next sibling"}
@@ -946,13 +947,16 @@ function M.jobs(models,prefix,default)
     local jobs=Daemon.call({op="history"}).jobs
     if #jobs==0 then return notify("実行履歴はありません") end
     local labels={completed="完了",interrupted="中断",failed="要確認"}
+    local kinds={["youtube-learning"]="YouTube",["web-learning"]="Web"}
     local lines={}
     for i,j in ipairs(jobs) do
-      local status=labels[j.state] or (j.queue[1] and j.queue[1].title or j.status)
-      lines[i]=("%s  %s  %s #%d  %ds  %s"):format(os.date("%m/%d %H:%M",j.started),status,
-        j.name,j.id,(j.ended or os.time())-j.started,j.cwd)
+      local status=j.state=="completed" and j.error and "要確認" or labels[j.state] or (j.queue[1] and j.queue[1].title or j.status)
+      local kind=j.question and (kinds[j.skill] or j.skill or "Question") or "Experiment"
+      local elapsed=math.max(0,(j.ended or os.time())-j.started)
+      lines[i]=("%s  %s  %s  %s #%d  %02d:%02d  %s"):format(os.date("%m/%d %H:%M",j.started),kind,status,
+        j.name,j.id,math.floor(elapsed/60),elapsed%60,j.cwd)
     end
-    local b=V.popup("開発履歴 · Enter 記事  d 詳細",lines)
+    local b=V.popup("Labo Jobs · Enter 記事  d 詳細  x 中断",lines)
     local w=api.nvim_get_current_win()
     V.map(b,"<CR>",function()
       local j=jobs[row(w)]
@@ -967,6 +971,13 @@ function M.jobs(models,prefix,default)
         end
       end
       notify("記事が見つかりません")
+    end)
+    V.map(b,"x",function()
+      local j=jobs[row(w)]
+      if j.state~="running" then return notify("終了済みのジョブです") end
+      Daemon.call({op="stop",key=j.key})
+      api.nvim_win_close(w,true)
+      notify("中断を依頼しました · "..j.name.." #"..j.id)
     end)
     V.map(b,"d",function()
       local j=jobs[row(w)]
