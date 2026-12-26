@@ -1,0 +1,77 @@
+local api,fn=vim.api,vim.fn
+local S=require("labo.store")
+local AI=require("labo.ai")
+local root=fn.tempname()
+local config=fn.tempname().." rules.md"
+local function setup(file)
+  require("labo").setup({root=root,prefix="s",background=false,source_skills={"web-learning"},
+    response={math=true,mermaid=true,instructions_file=file,instructions="設定の末尾"}})
+end
+assert(not pcall(setup,""))
+assert(not pcall(setup,true))
+setup(config)
+local p=S.create("送信確認","test")
+local init=S.file(p,1)
+local sent
+vim.system=function(_,opts,cb)
+  sent=opts.stdin
+  cb({code=0,stdout='{"type":"thread.started","thread_id":"00000000-0000-0000-0000-000000000001"}\n'..
+    vim.json.encode({type="item.completed",item={type="agent_message",text="最初の回答です"}})})
+  return {}
+end
+local function key(k) api.nvim_feedkeys(api.nvim_replace_termcodes(k,true,false,true),"mx",false) end
+local function preview()
+  local b=api.nvim_get_current_buf()
+  local cursor=api.nvim_win_get_cursor(0)
+  local before=api.nvim_buf_get_lines(b,0,-1,false)
+  local saved=S.load(p.path)
+  local disk=S.read(init)
+  key("sv")
+  assert(not vim.bo.modifiable and b~=api.nvim_get_current_buf())
+  local text=table.concat(api.nvim_buf_get_lines(0,0,-1,false),"\n")
+  assert(vim.inspect(api.nvim_win_get_config(0).title):find(tostring(fn.strchars(text)).." 文字"))
+  key("q")
+  assert(api.nvim_get_current_buf()==b and vim.deep_equal(cursor,api.nvim_win_get_cursor(0)))
+  assert(vim.deep_equal(before,api.nvim_buf_get_lines(b,0,-1,false)))
+  assert(vim.deep_equal(saved,S.load(p.path)) and vim.deep_equal(disk,S.read(init)))
+  assert(not AI.job and not sent)
+  return text
+end
+local function send(text,k)
+  key(k or "<C-s>")
+  assert(sent==text,vim.inspect({expected=text,actual=sent}))
+  assert(vim.wait(500,function() return not AI.job end))
+  sent=nil
+end
+vim.cmd.Labo()
+key("<CR>")
+api.nvim_buf_set_lines(0,1,2,false,{"保存前の目的"})
+api.nvim_buf_set_lines(0,6,7,false,{"$web-learning 記事を説明して"})
+key("<C-s>")
+assert(not sent and vim.bo.modified and vim.deep_equal(S.read(init),S.init))
+fn.writefile({"一回目"},config)
+local first=preview()
+assert(first:find("保存前の目的") and first:find("一回目") and first:find("KaTeX") and first:find("mermaid"))
+assert(not vim.uv.fs_stat(p.path.."/sources"))
+fn.writefile({"二回目"},config)
+local nextText=preview()
+assert(nextText:find("二回目\n設定の末尾",1,true) and not nextText:find("一回目"))
+send(nextText)
+key("sa")
+api.nvim_buf_set_lines(0,0,-1,false,{"もう少し詳しく"})
+local reply=preview()
+assert(reply:find("もう少し詳しく") and not reply:find("過去の回答"))
+send(reply,"<CR>")
+key("sr")
+api.nvim_buf_set_lines(0,0,-1,false,{"回答1について 簡潔に"})
+local revision=preview()
+assert(revision:find("差し替え") and revision:find("簡潔に") and revision:find("元の回答"))
+send(revision,"<CR>")
+key("q")
+key("tb")
+api.nvim_buf_set_lines(0,-2,-1,false,{"子記事の質問"})
+local draft=preview()
+assert(draft:find("#2 / 回答 1 / 親記事 #1",1,true) and not S.load(p.path).a[2])
+send(draft)
+assert(S.load(p.path).a[2])
+print("prompt PASS")

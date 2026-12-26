@@ -5,7 +5,7 @@ local AI=require("labo.ai")
 local copied
 vim.g.clipboard={name="test",copy={["+"]=function(lines) copied=lines[1] end,["*"]=function() end},
   paste={["+"]=function() return {{},"v"} end,["*"]=function() return {{},"v"} end}}
-require("labo").setup({root=fn.tempname(),prefix="s",background=false})
+require("labo").setup({root=fn.tempname(),prefix="s",background=false,response={math=true,instructions="要点を先に"}})
 local p=S.create("実験","test")
 local work,other=fn.tempname().." ' 開発",fn.tempname()
 fn.mkdir(work)
@@ -76,6 +76,7 @@ local function start(path,mode,id,reviewer)
     sandbox={type="workspaceWrite",networkAccess=false,writableRoots={}}}})
   assert(sent[4].method=="turn/start" and sent[4].params.threadId==id)
   local input=sent[4].params.input[1].text
+  assert(input:find("最終報告のみに適用") and input:find("KaTeX") and input:find("要点を先に"))
   assert(input:find(path,1,true))
   emit({id=3,result={turn={id="turn"}}})
   return input
@@ -118,8 +119,13 @@ approval=1
 key("A5")
 assert(read().sessions[2].reviewer=="user")
 assert(api.nvim_get_current_buf()==draft and read().sessions[2].cwd==work)
+key("sv")
+local preview=table.concat(api.nvim_buf_get_lines(0,0,-1,false),"\n")
+assert(not cmd and not S.load(p.path).a[2] and preview:find(file,1,true))
+key("<Esc>")
+assert(api.nvim_get_current_buf()==draft)
 key("<C-s>")
-assert(start(work,"start",a):find(file,1,true))
+assert(start(work,"start",a)==preview)
 event("item/completed",{item={id="msg",type="agentMessage",phase="commentary",text="確認中"}})
 assert(AI.job.live.log[1]=="確認中")
 event("item/commandExecution/requestApproval",{command="echo test",cwd=work,reason="確認"},10)

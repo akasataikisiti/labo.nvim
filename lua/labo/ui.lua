@@ -360,7 +360,8 @@ local function draft(s,main,quote)
   group("Draft")
   vim.bo[b].filetype="markdown"
   api.nvim_win_set_cursor(s.w[5],{#lines,0})
-  map("<C-s>","Create child article and send question",function() send(s,s.draft) end)
+  map(s.prefix.."v","Preview Codex prompt",function() send(s,{draft=s.draft,preview=true}) end)
+  map("<C-s>","Create child article and send question",function() send(s,{draft=s.draft}) end)
   skillHelp(s,add)
   map("q","Close draft (confirm if edited)",function()
     if vim.deep_equal(lines,api.nvim_buf_get_lines(b,0,-1,false)) then return closeSide(s) end
@@ -440,24 +441,23 @@ local function finish(j,answer,err)
     end
   end
 end
-send=function(s,d,revision,target)
+send=function(s,opts)
+  opts=opts or {}
+  local d,revision,target,reply=opts.draft,opts.revision,opts.target,opts.reply
   local p,id=s.p,s.id
   if not p then return end
   if AI.job then return notify("処理中 · "..AI.job.p.name.." #"..AI.job.id) end
   S.check(p)
   local b=d and d.b or api.nvim_win_get_buf(s.w[4])
-  local lines=api.nvim_buf_get_lines(b,0,-1,false)
+  local lines=reply or api.nvim_buf_get_lines(b,0,-1,false)
   local doc=S.parse(lines)
   assert(not doc.invalid,"会話の区切りを確認してください")
   assert(doc.question~="","質問を入力してください")
   if d then
     clean(s.w[4])
     assert(not doc.start,"下書きに回答欄は不要です")
-    AI.execution(p,s.session,doc.question)
     vim.list_extend(lines,{"","## 回答",""})
-    id=S.add(p,d.parent,d.main,lines)
-    closeSide(s)
-    tree(s)
+    id=#p.a+1
   else
     assert(doc.start,"## 回答 が必要です")
     if revision then
@@ -466,11 +466,24 @@ send=function(s,d,revision,target)
     else
       assert(doc.turns[#doc.turns].question~="","返信を入力してください")
       assert(doc.answer=="","回答済みです。返信または修正を使用してください")
-      AI.execution(p,s.session,doc.turns[#doc.turns].question,nil,id)
-      api.nvim_buf_call(b,function() vim.cmd("silent write") end)
     end
   end
-  AI.run(p,id,s.model,revision,V.guard(finish),target,s.session)
+  local plan=AI.plan(p,id,lines,revision,target,s.session,d and d.parent)
+  if opts.preview then
+    V.popup("送信プロンプト · "..vim.fn.strchars(plan.input).." 文字",vim.split(plan.input,"\n",{plain=true}))
+    vim.wo.wrap=true
+    return
+  end
+  AI.check(p,id,plan)
+  if d then
+    id=S.add(p,d.parent,d.main,lines)
+    closeSide(s)
+    tree(s)
+  elseif not revision then
+    if reply then api.nvim_buf_set_lines(b,0,-1,false,reply) end
+    api.nvim_buf_call(b,function() vim.cmd("silent write") end)
+  end
+  AI.run(p,id,s.model,revision,V.guard(finish),target,s.session,plan)
   AI.job.source=s.id
   if AI.job.live then s.page=0 end
   if AI.job.key then
@@ -502,7 +515,7 @@ local function conversation(s,revise)
   assert(doc.answer~="","回答待ちです。Ctrl+s で送信してください")
   local n=#doc.turns
   local title=revise and ("回答 "..n.." を修正 · 指定例「回答1について …」") or ("回答 "..n.." に返信")
-  local popup=V.popup(title,nil,function(text)
+  local function submit(text,preview)
     assert(state==s and p==s.p and id==s.id and not AI.job,"記事または処理状況が変わりました")
     clean(s.w[4])
     S.check(p)
@@ -514,16 +527,17 @@ local function conversation(s,revise)
         notify("回答1〜"..n.." の番号と修正内容を確認してください",vim.log.levels.WARN)
         return false
       end
-      send(s,nil,instruction,target)
+      send(s,{revision=instruction,target=target,preview=preview})
     else
-      AI.execution(p,s.session,text,nil,id)
+      local lines=vim.list_slice(original)
       local tail=vim.list_extend({"",S.heading("返信",n+1),""},S.body(text))
       vim.list_extend(tail,{"",S.heading("回答",n+1),""})
-      if n==1 then api.nvim_buf_set_lines(b,doc.start-1,doc.start,false,{S.heading("回答",1)}) end
-      api.nvim_buf_set_lines(b,-1,-1,false,tail)
-      send(s)
+      if n==1 then lines[doc.start]=S.heading("回答",1) end
+      send(s,{reply=vim.list_extend(lines,tail),preview=preview})
     end
-  end)
+  end
+  local key=s.prefix.."v"
+  local popup=V.popup(title,nil,submit,key)
   if not revise then s.reply=popup end
 end
 
@@ -766,6 +780,7 @@ bind=function(s,i,set)
     -- A timed-out s must not replace the character under the cursor.
     if s.prefix=="s" then set("s","<Nop>") end
     group("Ask")
+    map(s.prefix.."v","Preview Codex prompt",function() send(s,{preview=true}) end)
     map("<C-s>","Save article and send question",function() send(s) end)
     map(s.prefix.."a","Reply in this article",function() conversation(s,false) end)
     map(s.prefix.."r","Revise an answer",function() conversation(s,true) end)

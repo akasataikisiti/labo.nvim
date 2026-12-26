@@ -29,6 +29,43 @@ return {
 }
 ```
 
+## 回答スタイルを指定する
+
+上の `opts` に次のように追加します。使いたい項目だけ指定できます。
+
+```lua
+response = {
+  math = true,
+  mermaid = true,
+  -- ファイルを作成してから有効にしてください。
+  -- instructions_file = vim.fn.stdpath("config") .. "/prompts/labo.md",
+  instructions = [[
+    専門用語は初出時に短く説明してください。
+    必要に応じて具体例を示し、比較には表を活用してください。
+    後から読み返しやすいよう、長い回答は見出しで整理してください。
+  ]],
+},
+```
+
+- `math` は数式がある場合に KaTeX 対応の LaTeX 記法を使うよう指示します。文中は `$...$`、独立した式は `$$` だけの行で上下を囲みます。
+- `mermaid` は図があると理解しやすい場合に Mermaid のコードブロックを使うよう指示します。
+- `instructions` には自分の回答ルールを複数行で書けます。毎回 Codex に送られるので、秘密情報は含めないでください。
+- `instructions_file` は自分の回答ルールを書いたテキストファイルのパスです。Markdown を保存すると次のプレビュー・送信に反映されます。相対パスは設定を読み込んだ時点の作業ディレクトリが基準です。ファイルが読めない場合は送信を中止します。両方を指定するとファイルの内容に続いて `instructions` を追加します。
+
+通常の質問、返信、回答修正、資料取得スキルの回答に適用します。`$experiment` では最終報告だけが対象です。質問や修正指示で指定した書式を優先します。これらは Codex への指示で、保存済みの記事は書き換えません。プレビューには別途対応プラグインが必要です。
+
+設定を省略すると追加指示は送りません。`false` はその項目の指示を省略する設定で、数式や図の使用を禁止するものではありません。
+
+## Codex へ送るプロンプトを確認する
+
+本文、下書き、返信・修正の入力窓で、入力後に `Esc` → `sv`（`prefix = "s"` の場合）を押します。読み取り専用の画面に、今回 Labo が渡す本文と文字数が表示されます。`q` または `Esc` で戻れます。本文と下書きでは `H` → `Preview Codex prompt` からも開けます。
+
+確認だけでは Codex を起動せず、記事の保存・作成やセッションの紐づけも行いません。送るときは元の画面で本文・下書きなら `Ctrl+s`、返信・修正なら `Enter` を押します。送信時に再度組み立てるため、途中で編集した場合はもう一度確認してください。
+
+表示されるのは今回の入力です。Codex 側にある既存セッションの履歴、スキルの本文、参照先のファイル内容などは自動展開しません。文字数はトークン数とは異なります。
+
+共通指示は [prompts/](prompts/) の Markdown を [prompt.lua](lua/labo/prompt.lua) で組み合わせます。個人のルールはプラグイン更新の影響を受けにくい `instructions_file` に置くのがおすすめです。
+
 ## 個人設定を変えずに試す
 
 このリポジトリの直下で以下を実行すると、通常の Neovim 設定を読み込まずに起動できます。Telescope がない場合、`H` は `j` / `k` で選んで `Enter` で実行できる一覧を開き、モデル選択には標準の選択画面を使います。記事検索には Telescope が必要です。保存先は通常の `~/labo_wiki/labs/` です。
@@ -71,6 +108,7 @@ nvim --clean --cmd 'set rtp^=.' -c 'lua require("labo").setup()' -c Labo
 | 本文 | `Ctrl+w 1` / `Ctrl+w 2` で左の一覧へ移動。`q` はマクロ記録 |
 | 本文 | `tc` で Labo を閉じ、元のタブで現在の記事を開く。元のウィンドウに未保存の編集がある場合は同じタブ内で分割 |
 | 本文 | `sa` 同じ記事で返信、`sm` モデル選択、`sr` 回答修正、`sx` 中断 |
+| 本文・下書き・返信・修正 | `sv` 送信プロンプトの確認 |
 | 修正 | 入力窓で指示を書き `Esc` → `Enter` で送信。修正案で `Enter` 採用、`q` キャンセル |
 | メモ | `te` 開閉、`n` 新規、`Enter` 編集、`:w` 保存、`BS` 一覧、`d` 完全削除、`Esc` 本文 |
 | 各パネル | `+` 拡大・復帰 |
@@ -246,6 +284,7 @@ $youtube-learning 09:30〜09:38 の画面に出る数式と日本語の文字を
 ```sh
 nvim --clean --headless --cmd 'set rtp^=.' -l tests/storage.lua
 nvim --clean --headless --cmd 'set rtp^=.' -l tests/project_icons.lua
+nvim --clean --headless --cmd 'set rtp^=.' -l tests/prompt.lua
 nvim --clean --headless --cmd 'set rtp^=.' -l tests/minimal.lua
 nvim --clean --headless --cmd 'set rtp^=.' -l tests/sessions.lua
 nvim --clean --headless --cmd 'set rtp^=.' -l tests/session_info.lua

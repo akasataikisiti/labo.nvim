@@ -25,13 +25,15 @@ function M.setup(opts)
       "labo: default_model.effort は空でない文字列を指定してください")
   end
   local skills=sourceSkills(opts)
+  require("labo.prompt").setup(opts.response)
   local nerd=opts.nerd_font
   if nerd==nil then nerd=vim.g.have_nerd_font==true end
   assert(type(nerd)=="boolean","labo: nerd_font は true または false を指定してください")
   require("labo.style").nerd_font=nerd
   require("labo.store").setup(opts.root)
   require("labo.daemon").setup(opts)
-  require("labo.ai").source_skills=skills
+  local AI=require("labo.ai")
+  AI.source_skills=skills
   vim.api.nvim_create_user_command("Labo",function()
     require("labo.ui").toggle(opts.models or {},prefix,default)
   end,{desc="Labo を開く・閉じる"})
@@ -41,7 +43,6 @@ function M.setup(opts)
   vim.api.nvim_create_autocmd("VimLeavePre",{
     group=vim.api.nvim_create_augroup("LaboExit",{clear=true}),
     callback=function()
-      local AI=require("labo.ai")
       if AI.job and not AI.job.key then AI.stop() end
     end,
   })

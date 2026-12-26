@@ -123,18 +123,24 @@ function M.rename(p,n,name)
   update(p,function(d) d.sessions[n].name=vim.trim(name) end)
 end
 
-function M.prepare(p,id,selected)
+function M.request(p,selected)
   local d=p.sessions
   local n=selected or d.active_session
   local v=d.sessions[n]
   local source=v.parent and d.sessions[v.parent].codex_id
   local mode=v.codex_id and "resume" or source and "fork" or "new"
+  return {index=n,mode=mode,id=v.codex_id or source,reviewer=v.reviewer or "user"}
+end
+
+function M.prepare(p,id,selected)
+  local request=M.request(p,selected)
+  local n=request.index
   update(p,function(next)
     next.active_session=n
     next.articles[tostring(id)]=n
     next.last_article=id
   end)
-  return {index=n,mode=mode,id=v.codex_id or source,reviewer=v.reviewer or "user"}
+  return request
 end
 
 -- codex-cli 0.179 reports cumulative thread usage, including inherited fork history.

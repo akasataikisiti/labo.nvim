@@ -360,22 +360,31 @@ function V.help(s,i,items)
   }):find()
 end
 
-function V.popup(title,lines,accept)
+function V.popup(title,lines,accept,previewKey)
+  local origin=api.nvim_get_current_win()
   local b=V.buffer(lines)
   local w=api.nvim_open_win(b,true,{relative="editor",style="minimal",border="rounded",
     row=2,col=3,width=vim.o.columns-8,height=math.min(vim.o.lines-7,lines and 30 or 6),zindex=90})
   vim.bo[b].modifiable=not lines
-  D.frame(w,title,accept and (lines and "Enter 採用  q 戻る" or "Enter 送信  q 戻る") or "q 閉じる")
-  local function close() api.nvim_win_close(w,true) end
+  local hint=accept and (lines and "Enter 採用  q 戻る" or "Enter 送信  q 戻る") or "q 閉じる"
+  if previewKey then hint=keyName(previewKey).." プレビュー  "..hint end
+  D.frame(w,title,hint)
+  local function close()
+    local restore=previewKey and api.nvim_get_current_win()==w
+    api.nvim_win_close(w,true)
+    if restore and api.nvim_win_is_valid(origin) then api.nvim_set_current_win(origin) end
+  end
   V.map(b,"q",close)
   V.map(b,"<Esc>",close)
   if accept then
-    V.map(b,"<CR>",function()
+    local function submit(preview)
       local text=vim.trim(table.concat(api.nvim_buf_get_lines(b,0,-1,false),"\n"))
       if text=="" then return end
-      if accept(text)==false then return end
+      if accept(text,preview)==false or preview then return end
       close()
-    end)
+    end
+    V.map(b,"<CR>",function() submit(false) end)
+    if previewKey then V.map(b,previewKey,function() submit(true) end) end
   end
   if not lines then vim.cmd.startinsert() end
   return b
