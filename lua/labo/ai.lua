@@ -36,7 +36,10 @@ function M.plan(p,id,lines,revision,target,session,parent)
 end
 
 function M.check(p,id,plan)
-  Daemon.check(p,id,plan.request.index,plan.skill=="experiment" and plan.cwd or nil,nil,plan.skill~="experiment")
+  -- Check the actual working directory before saving a draft. Source skills
+  -- run inside the project, where external experiments cannot be configured.
+  local source=plan.skill and plan.skill~="experiment"
+  Daemon.check(p,id,plan.request.index,source and p.path or plan.cwd,nil,plan.skill~="experiment")
 end
 
 function M.stop()
@@ -92,7 +95,7 @@ function M.exec(job,cwd,input,finish)
   job.process=proc
 end
 function M.run(p,id,model,revision,done,target,session,plan)
-  assert(not M.job,"処理中です")
+  assert(not M.job or (M.job.key and not revision and M.job.p.path==p.path and M.job.id~=id),"処理中です")
   local lines=S.read(S.file(p,id))
   S.check(p)
   -- A BufWritePre hook may have changed the article since the preflight check.

@@ -37,12 +37,18 @@ def test_background():
      assert sys.argv[sys.argv.index("-C")+1]==cwd
      assert sys.argv[sys.argv.index("--sandbox")+1]==("workspace-write" if source else "read-only")
      assert ("sandbox_workspace_write.network_access=true" in sys.argv)==source
-     assert sys.stdin.read().strip()
+     prompt=sys.stdin.read().strip()
+     assert prompt
+     if name=="Parallel":
+      name=next(label for label in ["held-one","held-two","source-first","source-second"] if label in prompt)
+      assert source==name.startswith("source-")
      if "resume" in sys.argv: thread=sys.argv[-2]
      send(type="thread.started",thread_id=thread)
      (home/(name+".started")).touch()
+     gate="mixed-ready" if name=="First" else "release"
+     if name.startswith(("held-","source-")):gate=name+".go"
      for _ in range(500):
-      if (home/("mixed-ready" if name=="First" else "release")).exists():break
+      if (home/gate).exists():break
       time.sleep(.05)
      text="ANSWER "+name
      if name=="Video":
@@ -230,7 +236,7 @@ def test_background():
     wait(function() return fn.filereadable(root.."/Cancel.started")==1 and
       fn.filereadable(root.."/Web.started")==1 and fn.filereadable(root.."/Math.started")==1 end)
     assert(fn.filereadable(root.."/Video.started")==0)
-    assert(not pcall(D.check,S.load(S.labs.."/Math"),2,2,nil,nil,true))
+    assert(not pcall(D.check,S.load(S.labs.."/Math"),2,1,nil,nil,true))
     key("1")
     wait(function()
       local text=table.concat(api.nvim_buf_get_lines(0,0,-1,false))
@@ -249,7 +255,7 @@ def test_background():
     assert(fn.search(" Video","w")>0)
     key("<CR>")
     assert(AI.job.question and not AI.job.live.steer)
-    assert(not pcall(D.check,S.load(S.labs.."/Web"),2,2,nil,nil,true))
+    assert(not pcall(D.check,S.load(S.labs.."/Web"),1,2,nil,nil,true))
     ''')
     (root/"release").touch()
     for _ in range(160):
@@ -305,6 +311,10 @@ def test_background():
     end
     submit("Dev")
     wait(function() return AI.job.live.queue[1] end)
+    local conflict={request={index=1},cwd=root.."/Dev"}
+    assert(not pcall(AI.check,first,1,conflict))
+    conflict.skill="web-learning"
+    AI.check(first,1,conflict)
     submit("First")
     assert(not AI.job.waiting)
     submit("Second")
@@ -316,6 +326,74 @@ def test_background():
     assert(D.find(dev,1).queue[1])
     D.call({op="stop",key=D.find(dev,1).key})
     wait(function() return D.find(dev,1).state=="interrupted" end)
+    ''')
+    # Send directly from a running parent, with a second session chosen in panel 3.
+    run('''
+    D.setup({systemd=false,background={max_concurrent=5}})
+    local p=S.create("Parallel","Parallel")
+    local lines=vim.deepcopy(S.init)
+    lines[7]="held-one"
+    fn.writefile(lines,S.file(p,1))
+    vim.cmd.Labo()
+    assert(fn.search(" Parallel","w")>0)
+    key("<CR><C-s>")
+    assert(AI.job.id==1)
+    local serial=1
+    vim.ui.input=function(_,cb) serial=serial+1; cb("session"..serial) end
+    vim.ui.select=function(items,_,cb) cb(items[1],1) end
+    local function branch(text,id)
+      key("tb")
+      local draft=api.nvim_get_current_buf()
+      api.nvim_buf_set_lines(0,-2,-1,false,{text})
+      key("<C-s>")
+      assert(api.nvim_get_current_buf()==draft and not S.load(p.path).a[id])
+      key("3[")
+      assert(api.nvim_get_current_line():find("⟳ #"..(id-1),1,true))
+      key("n5<C-s>")
+      assert(AI.job.id==id and AI.job.session.index==id)
+    end
+    branch("held-two",2)
+    branch("$web-learning source-first",3)
+    branch("$youtube-learning source-second",4)
+    assert(AI.job.waiting)
+    p=S.load(p.path)
+    local function started(name) return fn.filereadable(root.."/"..name..".started")==1 end
+    wait(function() return started("held-one") and started("held-two") and started("source-first") end)
+    assert(not started("source-second"))
+    assert(D.badge(p):find("⟳ 3件 … 1件待機",1,true))
+    key("2")
+    local tree=api.nvim_buf_get_lines(0,0,-1,false)
+    assert(tree[1]:find("⟳") and tree[2]:find("⟳") and tree[4]:find("…"))
+    ''')
+    run('''
+    local p=S.load(S.labs.."/Parallel")
+    vim.cmd.Labo()
+    assert(fn.search(" Parallel","w")>0)
+    key("<CR>")
+    assert(AI.job.id==4 and AI.job.waiting)
+    assert(not pcall(D.check,p,4,1,nil,nil,true))
+    assert(not pcall(D.check,p,5,4,nil,nil,true))
+    local function release(name) fn.writefile({},root.."/"..name..".go") end
+    release("held-two")
+    wait(function() return D.find(p,2).state=="completed" end)
+    assert(AI.job.id==4 and AI.job.waiting and D.find(p,1).state=="running")
+    release("source-first")
+    wait(function() return fn.filereadable(root.."/source-second.started")==1 end)
+    release("held-one")
+    release("source-second")
+    wait(function() return not AI.job and D.find(p,1).state=="completed" end)
+    p=S.load(p.path)
+    local ids={}
+    for i,name in ipairs({"held-one","held-two","source-first","source-second"}) do
+      assert(S.article(p,i).answer=="ANSWER "..name)
+      assert(p.a[i].usage and p.sessions.articles[tostring(i)]==i)
+      local thread=p.sessions.sessions[i].codex_id
+      assert(thread and not ids[thread])
+      ids[thread]=true
+    end
+    assert(p.sessions.last_article==4 and p.sessions.active_session==4)
+    local status=vim.system({"git","-C",S.root,"status","--short","--","labs/Parallel"}):wait()
+    assert(status.code==0 and status.stdout=="",status.stdout)
     ''')
     with sqlite3.connect(root/"labo.nvim/jobs.sqlite3") as db:
         assert db.execute("SELECT count(*) FROM jobs WHERE state='running'").fetchone()[0]==0

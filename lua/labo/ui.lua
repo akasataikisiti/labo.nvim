@@ -499,12 +499,20 @@ local function finish(j,answer,err)
     end
   end
 end
+-- A background proxy follows the displayed article. Its worker keeps running
+-- when the user selects a different session for a child article.
+local function foregroundBusy()
+  return AI.job and not AI.job.key
+end
+
 send=function(s,opts)
   opts=opts or {}
   local d,revision,target,reply=opts.draft,opts.revision,opts.target,opts.reply
   local p,id=s.p,s.id
   if not p then return end
-  if AI.job then return notify("処理中 · "..AI.job.p.name.." #"..AI.job.id) end
+  if AI.job and (not d or foregroundBusy()) then
+    return notify("処理中 · "..AI.job.p.name.." #"..AI.job.id)
+  end
   S.check(p)
   local b=d and d.b or api.nvim_win_get_buf(s.w[4])
   local lines=reply or api.nvim_buf_get_lines(b,0,-1,false)
@@ -547,6 +555,9 @@ send=function(s,opts)
     assert(vim.deep_equal(plan,opts.expected),"送信内容が変更されました。プレビューを開き直してください")
     plan.input=opts.edited
     plan.edited=true
+  end
+  if d and AI.job and AI.job.session.index==s.session then
+    return notify("送信先が処理中です。パネル3のセッション一覧で n または S を使って別の送信先を選んでください")
   end
   AI.check(p,id,plan)
   if d then
@@ -619,7 +630,7 @@ end
 local copyLabels={yi="Copy session ID",yc="Copy CLI resume command"}
 local function copySession(p,n,key)
   assert(p and n,"プロジェクトを開いてください")
-  assert(not AI.job,"回答を待ってください")
+  assert(not foregroundBusy(),"回答を待ってください")
   S.check(p)
   Daemon.check(p,nil,n)
   local text=key=="yc" and Sessions.command(p,n) or Sessions.id(p,n)
@@ -658,7 +669,7 @@ end
 local function chooseReviewer(s,p,name,cwd,accept)
   local choices={"手動承認（推奨）","AI 自動審査（本人の確認なしで許可される場合があります）"}
   vim.ui.select(choices,{prompt="$experiment の承認方式 · "..name.." · "..cwd},V.guard(function(choice)
-    if not choice or state~=s or s.p~=p or AI.job then return end
+    if not choice or state~=s or s.p~=p or foregroundBusy() then return end
     S.check(p)
     if choice==choices[1] then accept("user")
     elseif choice==choices[2] then accept("auto_review") end
@@ -669,7 +680,7 @@ local function chooseDirectory(s,p,name,parent)
   local work=S.article(p,1).work
   local options={"Labo プロジェクト · "..p.path,
     "実験ディレクトリ · "..(work and work~="" and work or "未設定"),"自由入力"}
-  local function active() return state==s and s.p==p and not AI.job end
+  local function active() return state==s and s.p==p and not foregroundBusy() end
   local function create(location,path)
     if not active() then return end
     S.check(p)
@@ -767,14 +778,14 @@ bind=function(s,i,set)
       s.depth=not s.depth; tree(s,s.ids[row(s.w[2])]); V.layout(s)
     end)
   elseif i==3 then
-    local function interactive() return AI.job and AI.job.live end
-    local function sessions() return not interactive() and s.page==2 and s.p end
+    local function interactive() return (s.page or 0)==0 and AI.job and AI.job.live end
+    local function sessions() return s.page==2 and s.p end
     local function details() return s.info~=nil end
     group(function() return interactive() and "Jobs" or "Details" end)
     map("<CR>",function() return interactive() and "Review pending request or progress" or "Preview session without changing send target" end,function()
       if interactive() then return Interaction.open() end
       if not sessions() then return end
-      assert(not AI.job,"回答を待ってください")
+      assert(not foregroundBusy(),"回答を待ってください")
       S.check(s.p)
       previewSession(s,row(s.w[3]))
     end,function() return interactive() or sessions() end)
@@ -790,7 +801,7 @@ bind=function(s,i,set)
     local function action(key,desc,run)
       map(key,desc,function()
         if not sessions() then return end
-        assert(not AI.job,"回答を待ってください")
+        assert(not foregroundBusy(),"回答を待ってください")
         S.check(s.p)
         run(s.p,row(s.w[3]))
       end,sessions)
@@ -807,7 +818,7 @@ bind=function(s,i,set)
         if key=="f" then assert(v.codex_id,"分岐元に先に質問してください") end
         local label=key=="r" and "名前変更" or key=="f" and (v.name.." から分岐") or "新規セッション"
         vim.ui.input({prompt=label..": ",default=key=="r" and v.name or nil},V.guard(function(name)
-          if state~=s or s.p~=p or AI.job or not name or vim.trim(name)=="" then return end
+          if state~=s or s.p~=p or foregroundBusy() or not name or vim.trim(name)=="" then return end
           if key=="r" then
             Sessions.rename(p,n,name)
             s.sessionRow=n
@@ -842,7 +853,7 @@ bind=function(s,i,set)
     local function cycle(key,step)
       local function target() return ((s.page or 0)+step)%3 end
       map(key,function()
-        if target()==0 and interactive() then return "Show job progress" end
+        if target()==0 and AI.job and AI.job.live then return "Show job progress" end
         return "Show "..pages[target()+1]
       end,function()
         V.hideSession(s)

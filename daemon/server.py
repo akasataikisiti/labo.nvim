@@ -72,25 +72,32 @@ class Server:
             same_target = j["id"] == args.get("id") or j["index"] == args.get("index")
             same_thread = args.get("thread") and args["thread"] == j.get("thread")
             both_questions = args.get("question") and j.get("question")
-            if ((same_project and (args.get("move") or same_target or both_questions)) or same_thread
+            if ((same_project and (args.get("move") or same_target)) or same_thread
                     or (cwd and not both_questions and overlaps(cwd, j["cwd"]))):
                 raise ValueError(f'実行中の作業と重なります · {j["name"]} #{j["id"]} · {j["cwd"]}')
 
     def dispatch(self, root):
         # Reserve a slot before yielding to asyncio. Pending prompts stay in memory.
-        running = sum(1 for j, _ in self.active.values() if j["root"] == root and not j["waiting"])
+        active = [j for j, _ in self.active.values() if j["root"] == root and not j["waiting"]]
+        # Source skills share a writable sources/ directory. Read-only questions
+        # in that project and independent work elsewhere can still proceed.
+        writers = {j["cwd"] for j in active if j["question"] and j["skill"]}
         for key in list(self.pending):
             job, _ = self.active[key]
             if job["root"] != root:
                 continue
             args = self.pending[key]
-            if running >= args.get("limit", 3):
+            if len(active) >= args.get("limit", 3):
                 break
+            if job["question"] and job["skill"]:
+                if job["cwd"] in writers:
+                    continue
+                writers.add(job["cwd"])
             self.pending.pop(key)
             job.update(waiting=False, status="起動中")
             self.record(job)
             asyncio.create_task(self.supervise(job, args))
-            running += 1
+            active.append(job)
 
     async def notify(self, j, message):
         if not j["notify"] or not shutil.which("notify-send"):

@@ -160,6 +160,8 @@ function V.status(s)
     local lines={}
     for n,v in ipairs(sessions or {}) do
       local pending=not v.codex_id and (v.parent and " (分岐待ち)" or " (未送信)") or ""
+      local running=Daemon.sessionJob(s.p,n)
+      if running then pending=(running.waiting and " … #" or " ⟳ #")..running.id end
       local location=v.location=="experiment" and "実験" or v.location=="custom" and "指定" or "Labo"
       if v.cwd then location=location.." · "..Sessions.reviewerLabel(v) end
       lines[n]=(n==s.session and "● " or "  ")..v.name.." ["..location.."]"..pending..(v.cwd and " "..v.cwd or "")

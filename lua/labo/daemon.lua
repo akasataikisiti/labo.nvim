@@ -155,6 +155,12 @@ function M.find(p,id)
   end
   return first
 end
+function M.sessionJob(p,index)
+  for _,j in ipairs(M.jobs) do
+    if j.state=="running" and j.path==p.path and j.index==index then return j end
+  end
+end
+
 function M.badge(p,id)
   local j=M.find(p,id)
   if not j then return "" end
@@ -162,6 +168,15 @@ function M.badge(p,id)
     local q=j.queue[1]
     if q then return " ["..q.title.."]" end
     if id then return j.waiting and " …" or " ⟳" end
+    local active,waiting=0,0
+    for _,other in ipairs(M.jobs) do
+      if other.path==p.path and other.state=="running" then
+        if other.waiting then waiting=waiting+1 else active=active+1 end
+      end
+    end
+    if active+waiting>1 then
+      return (active>0 and " ⟳ "..active.."件" or "")..(waiting>0 and " … "..waiting.."件待機" or "")
+    end
     if j.waiting then return " … 順番待ち" end
     return " ⟳ "..(j.status=="保存中" and j.status or j.question and j.status or "開発中")
   end
