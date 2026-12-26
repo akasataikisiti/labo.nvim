@@ -406,6 +406,9 @@ local function commitAnswer(j,answer)
   local b=fn.bufadd(file)
   fn.bufload(b)
   assert(not vim.bo[b].modified and vim.deep_equal(j.lines,api.nvim_buf_get_lines(b,0,-1,false)),"編集中の記事です")
+  if j.skill=="youtube-learning" then
+    answer=require("labo.frames").attach(current,answer)
+  end
   local turn,replacement=S.answerLines(j.lines,j.target,answer)
   api.nvim_buf_set_lines(b,turn.start-1,turn.stop,false,replacement)
   api.nvim_buf_call(b,function() vim.cmd("silent write") end)

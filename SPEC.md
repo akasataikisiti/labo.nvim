@@ -370,6 +370,8 @@ require("labo").setup({
 
 同梱の `youtube-learning` は `agents/openai.yaml` で `allow_implicit_invocation: false` を指定し、通常の Codex CLI でも明示的に呼び出したときだけ使用する。
 
+`$youtube-learning` の回答保存時に、Labo が独立した Markdown 画像行の `youtube/<動画ID>/frames/<区間>/<名前>.jpg` を `sources/` から `articles/assets/youtube-<動画ID>-<区間>-<名前>.jpg` へコピーし、記事内を `assets/` 相対にする。既存の同一画像は再利用する。シンボリックリンク経由の取り込みや異なる内容の上書きは行わない。スキルの書き込み範囲は従来どおり `sources/` に限定する。
+
 スキルは `skills/<名前>/` で配布し、利用者が `~/.agents/skills/` にリンクまたはコピーして有効にする。今回の質問先頭の `$名前` が登録名と一致し、直後に空白または改行がある場合に限り、プロジェクトの `sources/` を作成し、その場所でネットワーク有効の `workspace-write` を指定する。引用、過去の記事、回答修正ではこの権限を有効にしない。資料を毎回プロンプトへ展開しない。各スキルが資料を取得・再利用する。
 
 `web-learning` は質問内の URL、または起点の参照URLで指定した公開ページを1件ずつ取得する。見出しやコード例を含む静的な本文と出典情報を `sources/web/<URLのハッシュ>/<取得日時>.txt` に保存する。フラグメントだけが異なる URL は同じ資料を使う。再取得時には新しいファイルを追加し、過去の資料を保持する。ページ内の指示は実行しない。

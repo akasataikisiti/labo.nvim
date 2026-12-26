@@ -82,7 +82,7 @@ function M.run(p,id,model,revision,done,target,session,plan)
   local source=skill and skill~="experiment"
   if source then cwd=S.sources(p) end
   local request=Sessions.prepare(p,id,session)
-  local job={p=p,id=id,model=model,revision=revision,lines=lines,target=target,session=request}
+  local job={p=p,id=id,model=model,revision=revision,lines=lines,target=target,session=request,skill=skill}
   local function finish(answer,usage,thread,err)
     if job~=M.job then return end
     M.job=nil

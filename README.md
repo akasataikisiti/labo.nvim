@@ -276,6 +276,10 @@ $youtube-learning 09:30〜09:38 の画面に出る数式と日本語の文字を
 
 字幕原本・時刻付きの `transcript.md`・`metadata.json`・必要な区間の静止画は `sources/youtube/<動画ID>/` に保存し、同じ条件で再利用します。音声は取得しません。指定区間は1回60枚までです。字幕や映像を取得できない動画もあります。プロジェクトのゴミ箱移動・復元には資料も含まれます。
 
+`$youtube-learning` の回答に独立した行で `![説明](youtube/<動画ID>/frames/<区間>/001.jpg)` があると、Labo は保存時にその画像を `articles/assets/` にコピーし、記事からの相対リンクに直します。コードブロック内の例は対象外です。元画像がない場合や同名の添付と内容が違う場合は、警告して元のリンクを残します。
+
+Wiki のルートで Git を使う場合は、`.gitignore` に `/labs/*/sources/youtube/*/frames/` を追加すると、分析用の静止画を除外しながら掲載画像・字幕・Web 本文を管理できます。過去の記事が直接参照している静止画は、除外前に添付先へコピーしてリンクを更新してください。
+
 ## 保存と復元
 
 新形式は `~/labo_wiki/labs/<名前>/` に保存します。`sessions.json` にセッションの名前・ID・記事との対応を保存します。既存のプロジェクトでは初回の登録・送信時に追加します。Wiki と別に、会話履歴は Codex が管理します（通常 `~/.codex/sessions/`）。Wiki のコピーやゴミ箱への移動だけでは会話履歴はコピー・削除されません。履歴を失ったときは `n` で別の会話を開始できます。添付は `articles/assets/` に置けます。実験コードは必ずプロジェクト外に置いてください。
@@ -298,6 +302,7 @@ nvim --clean --headless --cmd 'set rtp^=.' -l tests/session_info.lua
 nvim --clean --headless --cmd 'set rtp^=.' -l tests/experiment.lua
 nvim --clean --headless --cmd 'set rtp^=.' -l tests/completion.lua
 nvim --clean --headless --cmd 'set rtp^=.' -l tests/sources.lua
+nvim --clean --headless --cmd 'set rtp^=.' -l tests/frames.lua
 python3 -B tests/test_web_learning.py
 python3 -B tests/test_background.py
 ```
