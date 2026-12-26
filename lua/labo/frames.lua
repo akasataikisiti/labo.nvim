@@ -25,7 +25,7 @@ local function copy(p,path)
   return rel
 end
 
-function M.attach(p,answer)
+function M.attach(p,answer,attachments)
   local lines=vim.split(answer,"\n",{plain=true})
   local copied,fence={}
   for i,line in ipairs(lines) do
@@ -44,6 +44,7 @@ function M.attach(p,answer)
             require("labo.style").notify("画像を添付できません: "..path.." · "..rel,vim.log.levels.WARN)
           end
           copied[path]=ok and rel or false
+          if attachments and copied[path] then table.insert(attachments,p.path.."/articles/"..rel) end
         end
         if copied[path] then lines[i]=prefix..copied[path]..suffix end
       end

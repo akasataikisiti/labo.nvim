@@ -31,6 +31,7 @@ function M.setup(opts)
   assert(type(nerd)=="boolean","labo: nerd_font は true または false を指定してください")
   require("labo.style").nerd_font=nerd
   require("labo.store").setup(opts.root)
+  require("labo.git").setup(opts.git)
   require("labo.daemon").setup(opts)
   local AI=require("labo.ai")
   AI.source_skills=skills

@@ -288,12 +288,38 @@ Git で Wiki を管理する場合、空の `memo/` と `articles/assets/` は c
 
 `X` はプロジェクト全体を `~/labo_wiki/.trash/projects/` に移します。完全削除は手動です。メモ単体の削除は復元できません。
 
+## Wiki の Git 連携
+
+`sr` の修正案では Git 設定に関係なく `d` で対象の回答との差分を確認できます。`q` で修正案に戻り、`Enter` で採用、`q` で破棄します。
+
+履歴を残すには Git CLI を用意し、Wiki 直下（既定は `~/labo_wiki`）で手動で Git を初期化します。初回は `.gitignore` と `git status` を確認し、残したいファイルをまとめて手動でコミットしてから Labo を開き直すと、導入前の状態も残せます。Labo は初期化、push、実験ディレクトリの Git 操作を行いません。
+
+`setup` または lazy.nvim の `opts` に次を追加します。すべて既定で無効です。`enabled = true` だけでもプロジェクトの変更状態を確認できます。
+
+```lua
+git = {
+  enabled = true,
+  auto_commit = {
+    before_revision = true, -- 修正案の採用直前に元の記事を記録
+    after_answer = true,    -- 回答保存後（修正採用・バックグラウンド回答を含む）
+    before_delete = true,   -- プロジェクトをゴミ箱へ移す前、またはメモの削除前
+  },
+},
+```
+
+パネル1では未コミットの変更や未追跡ファイルがあるプロジェクトに `*` を表示します。パネルに入るか `R` で更新できます。記事の履歴確認や復元には普段の Git ツールを使ってください。
+
+回答保存後は対象記事、その回答に添付した YouTube 画像、同じプロジェクトの `project.json` と `sessions.json` が対象です。プロジェクト移動前はこの2つの JSON、`articles/` と `memo/`、メモ削除前は該当メモが対象です。`sources/`、手動の保存や復元、削除後の変更は必要に応じて手動でコミットしてください。公開前には記事やセッション情報の内容も確認してください。
+
+変更がなければコミットは作りません。対象ファイルにステージ済みの変更や競合などがある場合は自動コミットを中止し、対象外のステージ内容は保持します。修正前・削除前の記録が失敗すると操作を止めます。回答保存後の記録に失敗した場合は回答を残して警告します。新規ファイルが Git の追加予定に残ることがあるので `git status` で確認してください。
+
 ## テスト
 
 プロジェクト直下で実行します。テスト用 Wiki は一時ディレクトリに作成し、AI 応答は模擬します。
 
 ```sh
 nvim --clean --headless --cmd 'set rtp^=.' -l tests/storage.lua
+nvim --clean --headless --cmd 'set rtp^=.' -l tests/git.lua
 nvim --clean --headless --cmd 'set rtp^=.' -l tests/project_icons.lua
 nvim --clean --headless --cmd 'set rtp^=.' -l tests/prompt.lua
 nvim --clean --headless --cmd 'set rtp^=.' -l tests/minimal.lua

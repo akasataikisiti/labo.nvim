@@ -95,7 +95,9 @@ end
 
 function M.start(job,cwd,input)
   local p,r=job.p,job.session
+  local git=require("labo.git")
   local j=M.call({op="start",path=p.path,name=p.name,id=job.id,index=r.index,cwd=cwd,
+    gitAnswer=git.available() and git.auto.after_answer,
     session=r,thread=r.mode=="resume" and r.id or nil,model=job.model,prompt=input,
     target=job.target,file=S.file(p,job.id),lines=job.lines,notify=M.notify}).job
   table.insert(M.jobs,1,j)

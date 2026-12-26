@@ -402,6 +402,12 @@ require("labo").setup({
 
 公式資料　[非対話モードとセッション再開](https://developers.openai.com/codex/noninteractive/)
 
+### Wiki の Git 連携
+
+- `git.enabled` と Wiki 直下の `.git` がそろうと、パネル1でプロジェクトの変更状態を表示し、`R` で更新できる。
+- `git.auto_commit` の `before_revision`、`after_answer`、`before_delete` は独立に選択でき、既定はすべて無効。Git CLI で対象パスのみを記録する。バックグラウンド回答は送信時の設定を使う。初期化・外部同期は手動とする。
+- 修正案の差分は Git の有無にかかわらず Neovim 上で確認できる。
+
 ## 7. 公開範囲と依存関係
 
 - `:Labo` は閉じていれば開き、開いていれば終了して元のウィンドウへ戻る。未保存の記事・メモや下書きがあれば画面を維持する。`:LaboJobs` とパネル3の `J` はバックグラウンドの実行状況と履歴を表示する。

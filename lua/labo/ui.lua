@@ -1,5 +1,6 @@
 local api,fn=vim.api,vim.fn
 local S=require("labo.store")
+local Git=require("labo.git")
 local Sessions=require("labo.sessions")
 local Search=require("labo.search")
 local V=require("labo.view")
@@ -171,8 +172,18 @@ local function edit(s,i,file)
 end
 local function projectLabels(s,pos)
   local labels={}
-  for i,p in ipairs(s.projects) do labels[i]=Style.projectIcon(p.icon).." "..p.name..Daemon.badge(p) end
+  for i,p in ipairs(s.projects) do
+    local dirty=s.dirty and s.dirty[p.path]
+    labels[i]=Style.projectIcon(p.icon).." "..p.name..(dirty and " *" or "")..Daemon.badge(p)
+  end
   V.list(s.w[1],#labels>0 and labels or {" n 新規プロジェクト"},pos or row(s.w[1]))
+end
+
+local function refreshGit(s,pos)
+  if not Git.available() then return projectLabels(s,pos) end
+  local ok,dirty=pcall(Git.dirty)
+  if ok then s.dirty=dirty else notify(dirty,vim.log.levels.WARN) end
+  projectLabels(s,pos)
 end
 
 local function reconnect(s)
@@ -218,7 +229,7 @@ local function syncJobs(s,old)
     was[j.key]=nil
   end
   if redraw or next(was) then
-    projectLabels(s)
+    refreshGit(s)
     tree(s,s.ids[row(s.w[2])])
   end
   reconnect(s)
@@ -253,7 +264,7 @@ projects=function(s,target)
     if s.p and s.p.path==p.path then s.p=p end
     if target==p.path then pos=i end
   end
-  projectLabels(s,pos)
+  refreshGit(s,pos)
   if target and s.projects[pos] then show(s,s.projects[pos]) end
 end
 local function move(s,p,restore)
@@ -263,6 +274,7 @@ local function move(s,p,restore)
   for _,b in ipairs(api.nvim_list_bufs()) do
     if vim.bo[b].modified and vim.fs.relpath(p.path,api.nvim_buf_get_name(b)) then error("未保存の編集があります") end
   end
+  if not restore then Git.beforeDelete(p) end
   local path=S.move(p,restore)
   if not restore and s.p and s.p.path==p.path then
     closeSide(s)
@@ -351,8 +363,9 @@ memos=function(s)
       local buf=fn.bufnr(f)
       if buf>0 then
         assert(not vim.bo[buf].modified and #fn.win_findbuf(buf)==0,"使用中のメモです")
-        api.nvim_buf_delete(buf,{})
       end
+      Git.beforeDelete(s.p,f)
+      if buf>0 then api.nvim_buf_delete(buf,{}) end
       assert(vim.uv.fs_unlink(f))
       memos(s)
     end))
@@ -406,8 +419,10 @@ local function commitAnswer(j,answer)
   local b=fn.bufadd(file)
   fn.bufload(b)
   assert(not vim.bo[b].modified and vim.deep_equal(j.lines,api.nvim_buf_get_lines(b,0,-1,false)),"編集中の記事です")
+  if j.revision then Git.beforeRevision(current,j.id) end
   if j.skill=="youtube-learning" then
-    answer=require("labo.frames").attach(current,answer)
+    j.attachments={}
+    answer=require("labo.frames").attach(current,answer,j.attachments)
   end
   local turn,replacement=S.answerLines(j.lines,j.target,answer)
   api.nvim_buf_set_lines(b,turn.start-1,turn.stop,false,replacement)
@@ -438,14 +453,27 @@ local function finish(j,answer,err)
       end
       error(msg)
     end
-    notify("完了 · "..j.p.name.." #"..j.id)
     return true
+  end
+  local function recorded()
+    local warning=Git.afterAnswer(j.p,j.id,j.revision,j.attachments)
+    if s and s==state then refreshGit(s) end
+    if warning then notify(warning,vim.log.levels.WARN)
+    else notify("完了 · "..j.p.name.." #"..j.id) end
   end
   if j.revision then
     if not s or s.p~=j.p or s.id~=j.id then
       return V.popup("別の記事の修正案 · "..j.p.name.." #"..j.id.." · コピー用",lines)
     end
-    return V.popup("回答 "..j.target.." の修正案",lines,save)
+    local b=V.popup("回答 "..j.target.." の修正案 · d 差分",lines,function()
+      if not save() then return false end
+      recorded()
+    end)
+    V.map(b,"d",function()
+      local turn=S.parse(j.lines).turns[j.target]
+      V.diff(vim.split(turn.answer,"\n",{plain=true}),lines,"現在の回答 → 修正案")
+    end)
+    return b
   end
   if not save() then return end
   if j.usage and j.target==1 then
@@ -459,6 +487,7 @@ local function finish(j,answer,err)
       end
     end
   end
+  recorded()
   if s and s.p and s.p.path==j.p.path then
     V.status(s)
     tree(s)
@@ -675,6 +704,9 @@ bind=function(s,i,set)
     group("Project")
     local function selected() return s.projects[row(s.w[1])] end
     map("<CR>","Open selected project",function() if selected() then show(s,selected()) end end,selected)
+    if Git.available() then
+      map("R","Refresh Git status",function() refreshGit(s) end,Git.available)
+    end
     map("n","New project",function()
       safe(s)
       vim.ui.input({prompt="プロジェクト名: "},function(title)
@@ -995,6 +1027,7 @@ function M.open(models,prefix,default)
   api.nvim_create_autocmd("WinLeave",{group=s.group,callback=function() sharedMaps(s,false) end})
   api.nvim_create_autocmd("WinEnter",{group=s.group,callback=function()
     sharedMaps(s,true)
+    if Git.available() and api.nvim_get_current_win()==s.w[1] then refreshGit(s) end
     if not s.info then return end
     local w=api.nvim_get_current_win()
     if w~=s.w[3] and vim.tbl_contains(s.w,w) then V.hideSession(s) end

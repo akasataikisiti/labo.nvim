@@ -370,7 +370,7 @@ function V.popup(title,lines,accept,previewKey)
   if previewKey then hint=keyName(previewKey).." プレビュー  "..hint end
   D.frame(w,title,hint)
   local function close()
-    local restore=previewKey and api.nvim_get_current_win()==w
+    local restore=(previewKey or lines) and api.nvim_get_current_win()==w
     api.nvim_win_close(w,true)
     if restore and api.nvim_win_is_valid(origin) then api.nvim_set_current_win(origin) end
   end
@@ -420,6 +420,15 @@ function V.prompt(s,input,accept,closeInput)
     close()
     if closeInput then closeInput() end
   end)
+end
+
+function V.diff(old,new,title)
+  local diff=vim.text and vim.text.diff or vim.diff
+  local text=diff(table.concat(old,"\n").."\n",table.concat(new,"\n").."\n",{ctxlen=3})
+  if text=="" then return D.notify("差分はありません") end
+  local b=V.popup(title,vim.split(text,"\n",{plain=true}))
+  vim.bo[b].filetype="diff"
+  vim.wo.wrap=true
 end
 
 function V.models(s)

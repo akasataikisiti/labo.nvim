@@ -50,13 +50,18 @@ end
 local function save()
   local p=S.load(args.path)
   assert(S.file(p,job.id)==args.file and p.sessions.articles[tostring(job.id)]==args.index,"記事の対応が変わりました")
-  local usage
+  local usage,warning
   if result.thread then usage=R.complete(p,job.session,result.thread,result.usage) end
   if result.answer then
     S.saveBackground(p,job.id,args.lines,args.target,result.answer)
     if usage and args.target==1 then S.recordUsage(p,job.id,usage) end
+    if args.gitAnswer then
+      local git=require("labo.git")
+      git.setup({enabled=true,auto_commit={after_answer=true}})
+      warning=git.afterAnswer(p,job.id)
+    end
   end
-  send({saved=job.cancelled and "interrupted" or result.error and "failed" or "completed",error=result.error})
+  send({saved=job.cancelled and "interrupted" or result.error and "failed" or "completed",error=result.error or warning})
   ended=true
 end
 

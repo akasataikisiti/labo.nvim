@@ -17,6 +17,10 @@ def test_background():
                NVIM_LOG_FILE=str(root/"log"), LABO_TEST=str(root))
     for name in ("STATE_HOME", "CONFIG_HOME", "CACHE_HOME", "DATA_HOME", "RUNTIME_DIR"):
         env["XDG_"+name] = str(root)
+    env.update(GIT_AUTHOR_NAME="Labo", GIT_AUTHOR_EMAIL="labo@example.org",
+               GIT_COMMITTER_NAME="Labo", GIT_COMMITTER_EMAIL="labo@example.org",
+               GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
+    subprocess.run(["git", "init", "-q", str(root/"wiki")], env=env, check=True)
     fake = root/"codex"
     fake.write_text("#!/usr/bin/env python3\n" + dedent('''
     import json,sys,os,uuid
@@ -73,7 +77,7 @@ def test_background():
         path.write_text('''
     local root=vim.env.LABO_TEST
     local fn,api=vim.fn,vim.api
-    require("labo").setup({root=root.."/wiki",prefix="s",systemd=false})
+    require("labo").setup({root=root.."/wiki",prefix="s",systemd=false,git={enabled=true,auto_commit={after_answer=true}}})
     local S=require("labo.store")
     local R=require("labo.sessions")
     local AI=require("labo.ai")
@@ -126,6 +130,8 @@ def test_background():
     local p=S.load(S.labs.."/B")
     assert(S.article(p,1).answer=="DONE "..root.."/B")
     assert(p.sessions.sessions[2].codex_id)
+    local saved=vim.system({"git","-C",S.root,"show","HEAD:labs/B/articles/init.md"}):wait()
+    assert(saved.code==0 and saved.stdout:find("DONE",1,true))
     assert(S.article(S.load(S.labs.."/A"),1).answer=="")
     vim.cmd.LaboJobs()
     assert(api.nvim_buf_line_count(0)==2)
