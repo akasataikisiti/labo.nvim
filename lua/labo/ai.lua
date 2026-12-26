@@ -73,6 +73,7 @@ function M.run(p,id,model,revision,done,target,session,plan)
   S.check(p)
   -- A BufWritePre hook may have changed the article since the preflight check.
   if not plan or not vim.deep_equal(lines,plan.lines) then
+    assert(not (plan and plan.edited),"保存時に記事が変更されました。プレビューを開き直してください")
     plan=M.plan(p,id,lines,revision,target,session)
     M.check(p,id,plan)
   end

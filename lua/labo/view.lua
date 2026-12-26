@@ -380,7 +380,7 @@ function V.popup(title,lines,accept,previewKey)
     local function submit(preview)
       local text=vim.trim(table.concat(api.nvim_buf_get_lines(b,0,-1,false),"\n"))
       if text=="" then return end
-      if accept(text,preview)==false or preview then return end
+      if accept(text,preview,close)==false or preview then return end
       close()
     end
     V.map(b,"<CR>",function() submit(false) end)
@@ -388,6 +388,38 @@ function V.popup(title,lines,accept,previewKey)
   end
   if not lines then vim.cmd.startinsert() end
   return b
+end
+
+function V.prompt(s,input,accept,closeInput)
+  local origin=api.nvim_get_current_win()
+  local b=V.popup("送信プロンプト",vim.split(input,"\n",{plain=true}))
+  local w=api.nvim_get_current_win()
+  s.promptWindow=w
+  vim.bo[b].modifiable=true
+  vim.wo[w].wrap=true
+  local function text()
+    return table.concat(api.nvim_buf_get_lines(b,0,-1,false),"\n")
+  end
+  local function frame()
+    if api.nvim_win_is_valid(w) then
+      D.frame(w,"送信プロンプト · "..vim.fn.strchars(text()).." 文字","Ctrl+s 今回だけ送信  q / Esc 破棄して戻る")
+    end
+  end
+  frame()
+  api.nvim_create_autocmd({"TextChanged","TextChangedI"},{buffer=b,callback=frame})
+  local function close()
+    api.nvim_win_close(w,true)
+    if api.nvim_win_is_valid(origin) then api.nvim_set_current_win(origin) end
+  end
+  V.map(b,"q",close)
+  V.map(b,"<Esc>",close)
+  V.map(b,"<C-s>",function()
+    local edited=text()
+    assert(vim.trim(edited)~="","空のプロンプトは送信できません")
+    if not accept(edited) then return end
+    close()
+    if closeInput then closeInput() end
+  end)
 end
 
 function V.models(s)

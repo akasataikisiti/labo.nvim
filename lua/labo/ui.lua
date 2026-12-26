@@ -43,6 +43,7 @@ local function closeSide(s)
 end
 local function dispose(s)
   state=nil
+  if s.promptWindow and api.nvim_win_is_valid(s.promptWindow) then api.nvim_win_close(s.promptWindow,true) end
   if s.unmapShared then s.unmapShared(); s.unmapShared=nil end
   s.shared=nil
   V.hideSession(s)
@@ -494,9 +495,25 @@ send=function(s,opts)
   end
   local plan=AI.plan(p,id,lines,revision,target,s.session,d and d.parent)
   if opts.preview then
-    V.popup("送信プロンプト · "..vim.fn.strchars(plan.input).." 文字",vim.split(plan.input,"\n",{plain=true}))
-    vim.wo.wrap=true
+    local origin,article=api.nvim_get_current_win(),s.id
+    local input=api.nvim_win_get_buf(origin)
+    local tick=api.nvim_buf_get_changedtick(input)
+    local disk=S.read(S.file(p,article))
+    V.prompt(s,plan.input,function(edited)
+      assert(state==s and s.p==p and s.id==article and (not d or s.draft==d)
+        and api.nvim_win_is_valid(origin) and api.nvim_win_get_buf(origin)==input
+        and api.nvim_buf_get_changedtick(input)==tick and vim.deep_equal(disk,S.read(S.file(p,article))),
+        "記事または入力が変更されました。プレビューを開き直してください")
+      if reply or revision then clean(s.w[4]) end
+      return send(s,{draft=d,revision=revision,target=target,reply=reply,expected=plan,edited=edited})
+    end,opts.closeInput)
     return
+  end
+  if opts.expected then
+    -- Only the outgoing text is editable. Routing and permissions come from the original request.
+    assert(vim.deep_equal(plan,opts.expected),"送信内容が変更されました。プレビューを開き直してください")
+    plan.input=opts.edited
+    plan.edited=true
   end
   AI.check(p,id,plan)
   if d then
@@ -515,6 +532,7 @@ send=function(s,opts)
     if d then show(s,p,id) else tree(s) end
   end
   V.timer(s)
+  return true
 end
 
 local function revisionTarget(text,last)
@@ -539,7 +557,7 @@ local function conversation(s,revise)
   assert(doc.answer~="","回答待ちです。Ctrl+s で送信してください")
   local n=#doc.turns
   local title=revise and ("回答 "..n.." を修正 · 指定例「回答1について …」") or ("回答 "..n.." に返信")
-  local function submit(text,preview)
+  local function submit(text,preview,closeInput)
     assert(state==s and p==s.p and id==s.id and not AI.job,"記事または処理状況が変わりました")
     clean(s.w[4])
     S.check(p)
@@ -551,13 +569,13 @@ local function conversation(s,revise)
         notify("回答1〜"..n.." の番号と修正内容を確認してください",vim.log.levels.WARN)
         return false
       end
-      send(s,{revision=instruction,target=target,preview=preview})
+      send(s,{revision=instruction,target=target,preview=preview,closeInput=closeInput})
     else
       local lines=vim.list_slice(original)
       local tail=vim.list_extend({"",S.heading("返信",n+1),""},S.body(text))
       vim.list_extend(tail,{"",S.heading("回答",n+1),""})
       if n==1 then lines[doc.start]=S.heading("回答",1) end
-      send(s,{reply=vim.list_extend(lines,tail),preview=preview})
+      send(s,{reply=vim.list_extend(lines,tail),preview=preview,closeInput=closeInput})
     end
   end
   local key=s.prefix.."v"
