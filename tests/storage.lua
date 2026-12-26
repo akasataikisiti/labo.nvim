@@ -31,4 +31,30 @@ local another=S.create("別","example")
 assert(not pcall(S.move,S.load(old),true))
 assert(S.load(another.path).name=="別")
 assert(vim.fn.readfile(outside.."/source")[1]=="keep")
+
+-- Simulate a checkout containing only the tracked files.
+local copy=S.labs.."/checkout"
+vim.fn.mkdir(copy.."/articles","p")
+for _,file in ipairs({"project.json","sessions.json","articles/init.md"}) do
+  assert(vim.uv.fs_copyfile(another.path.."/"..file,copy.."/"..file))
+end
+assert(#S.list()==2)
+for _,sub in ipairs({"/memo","/articles/assets"}) do
+  assert(vim.uv.fs_lstat(copy..sub).type=="directory")
+end
+local restored=S.load(copy)
+assert(vim.deep_equal(restored.raw,another.raw) and vim.deep_equal(restored.sessionRaw,another.sessionRaw))
+assert(#S.memos(restored)==0 and not vim.uv.fs_stat(copy.."/sources"))
+local memo=S.memos(restored,true)
+vim.fn.writefile({"keep"},memo)
+assert(S.memos(S.load(copy))[1]==memo and S.read(memo)[1]=="keep")
+
+-- Missing article storage or a link in place of a directory is not an empty checkout.
+local bad=S.labs.."/invalid"
+vim.fn.mkdir(bad)
+assert(vim.uv.fs_copyfile(another.path.."/project.json",bad.."/project.json"))
+assert(not pcall(S.load,bad) and not vim.uv.fs_stat(bad.."/articles"))
+vim.fn.mkdir(bad.."/articles")
+assert(vim.uv.fs_symlink(outside,bad.."/memo"))
+assert(not pcall(S.load,bad))
 print("storage PASS")

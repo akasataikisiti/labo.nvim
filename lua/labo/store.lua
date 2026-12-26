@@ -3,8 +3,15 @@ local M={}
 local Sessions=require("labo.sessions")
 M.init={"# やりたいこと","","参照URL:","実験ディレクトリ:","","## 最初の質問","","## 回答",""}
 local function dir(path)
-  if not uv.fs_lstat(path) then assert(uv.fs_mkdir(path,448)) end
-  assert(uv.fs_lstat(path).type=="directory","通常のディレクトリが必要です: "..path)
+  local st=uv.fs_lstat(path)
+  if not st then
+    local ok,err,code=uv.fs_mkdir(path,448)
+    if ok then return path end
+    -- Another Neovim instance may have restored the same directory.
+    assert(code=="EEXIST",err)
+    st=uv.fs_lstat(path)
+  end
+  assert(st and st.type=="directory","通常のディレクトリが必要です: "..path)
   return path
 end
 function M.setup(root)
@@ -45,7 +52,7 @@ local function validate(data)
   end
 end
 function M.load(path)
-  for _,d in ipairs({"","/articles","/memo"}) do
+  for _,d in ipairs({"","/articles"}) do
     assert((uv.fs_lstat(path..d) or {}).type=="directory","保存先が不正です")
   end
   local raw=M.read(path.."/project.json")
@@ -54,6 +61,9 @@ function M.load(path)
   local file=path.."/sessions.json"
   local saved=uv.fs_lstat(file) and M.read(file) or nil
   local sessions=saved and Sessions.validate(vim.json.decode(table.concat(saved,"\n"))) or Sessions.initial()
+  -- Git omits empty directories. Restore only the optional containers.
+  dir(path.."/memo")
+  dir(path.."/articles/assets")
   return {path=path,name=data.name,icon=data.icon,a=data.articles,raw=raw,sessions=sessions,sessionRaw=saved}
 end
 function M.list(trash)
@@ -75,8 +85,7 @@ function M.create(title,folder)
   local path=dir(M.labs).."/"..component(folder)
   local data={name=name(title),version=1,articles={{id=1,file="init.md",parent=vim.NIL,main_child=vim.NIL}}}
   assert(uv.fs_mkdir(path,448))
-  dir(path.."/memo")
-  dir(dir(path.."/articles").."/assets")
+  dir(path.."/articles")
   fresh(path.."/articles/init.md",M.init)
   fresh(path.."/sessions.json",{vim.json.encode(Sessions.initial())})
   fresh(path.."/project.json",{vim.json.encode(data)})
