@@ -5,7 +5,7 @@ local function atStart(s,b,line,col)
   if not api.nvim_get_current_line():sub(1,col):match("^%s*$") then return false end
   local reply=b==s.reply
   if not reply and not (s.draft and s.draft.b==b)
-    and not (s.p and b==api.nvim_win_get_buf(s.w[4])) then return false end
+    and not (s.p and api.nvim_get_current_win()==s.w[4] and b==api.nvim_win_get_buf(s.w[4])) then return false end
   local i=line-1
   while i>0 do
     local text=api.nvim_buf_get_lines(b,i-1,i,false)[1]

@@ -43,6 +43,8 @@ local function closeSide(s)
 end
 local function dispose(s)
   state=nil
+  if s.unmapShared then s.unmapShared(); s.unmapShared=nil end
+  s.shared=nil
   V.hideSession(s)
   if s.poll then s.poll:close() end
   local live=AI.job and AI.job.live
@@ -70,14 +72,13 @@ local function openInOrigin(s)
   safe(s)
   local pos=api.nvim_win_get_cursor(s.w[4])
   local old=api.nvim_win_get_buf(origin)
-  -- Let BufWinLeave remove Labo's local maps before displaying the article again.
   dispose(s)
-  if vim.bo[old].modified or vim.bo[old].buftype~="" or vim.wo[origin].winfixbuf then
+  if old~=b and (vim.bo[old].modified or vim.bo[old].buftype~="" or vim.wo[origin].winfixbuf) then
     vim.cmd("belowright split")
     origin=api.nvim_get_current_win()
   end
   vim.bo[b].buflisted=true
-  api.nvim_win_set_buf(origin,b)
+  if old~=b then api.nvim_win_set_buf(origin,b) end
   api.nvim_win_set_cursor(origin,pos)
 end
 
@@ -109,7 +110,7 @@ local function tree(s,selected)
 end
 
 -- Restore pre-existing local mappings when an article leaves its Labo window.
-local function attach(s,i,b)
+local function installMaps(s,i,b)
   local saved={}
   local function map(key,cb,mode)
     mode=mode or "n"
@@ -122,7 +123,7 @@ local function attach(s,i,b)
     table.insert(saved,{key,mode,prev})
   end
   api.nvim_buf_call(b,function() bind(s,i,map) end)
-  api.nvim_create_autocmd("BufWinLeave",{buffer=b,once=true,callback=function()
+  return function()
     if not api.nvim_buf_is_valid(b) then return end
     api.nvim_buf_call(b,function()
       for _,v in ipairs(saved) do
@@ -130,7 +131,18 @@ local function attach(s,i,b)
         if v[3].buffer==1 then fn.mapset(v[2],false,v[3]) end
       end
     end)
-  end})
+  end
+end
+local function attach(s,i,b)
+  api.nvim_create_autocmd("BufWinLeave",{buffer=b,once=true,callback=installMaps(s,i,b)})
+end
+
+-- BufWinLeave does not fire when the same buffer stays visible in another window.
+local function sharedMaps(s,active)
+  if s.unmapShared then s.unmapShared(); s.unmapShared=nil end
+  if active and s.shared and api.nvim_get_current_win()==s.w[4] and api.nvim_get_current_buf()==s.shared then
+    s.unmapShared=installMaps(s,4,s.shared)
+  end
 end
 local function edit(s,i,file)
   S.read(file)
@@ -138,10 +150,20 @@ local function edit(s,i,file)
   fn.bufload(b)
   local w=s.w[i]
   if api.nvim_win_get_buf(w)~=b then
-    assert(#fn.win_findbuf(b)==0,"別のウィンドウで開いています")
+    local shared=#fn.win_findbuf(b)>0
+    assert(i==4 or not shared,"別のウィンドウで開いています")
+    if i==4 then
+      sharedMaps(s,false)
+      s.shared=nil
+    end
     api.nvim_win_set_buf(w,b)
-    vim.bo[b].filetype="markdown"
-    attach(s,i,b)
+    if shared then
+      s.shared=b
+      sharedMaps(s,true)
+    else
+      vim.bo[b].filetype="markdown"
+      attach(s,i,b)
+    end
   end
   vim.cmd("checktime "..b)
   focus(s,i)
@@ -243,6 +265,8 @@ local function move(s,p,restore)
   local path=S.move(p,restore)
   if not restore and s.p and s.p.path==p.path then
     closeSide(s)
+    sharedMaps(s,false)
+    s.shared=nil
     s.p,s.id,s.model=nil,nil,s.default_model
     local b=V.buffer()
     api.nvim_win_set_buf(s.w[4],b)
@@ -913,6 +937,24 @@ function M.toggle(models,prefix,default)
   dispose(state)
 end
 
+local function openOriginArticle(s)
+  local file=api.nvim_buf_get_name(api.nvim_win_get_buf(s.origin))
+  local dir=vim.fs.dirname(file)
+  for pos,p in ipairs(s.projects) do
+    if dir==p.path.."/articles" then
+      for id,a in ipairs(p.a) do
+        if a.file==vim.fs.basename(file) then
+          local cursor=api.nvim_win_get_cursor(s.origin)
+          projectLabels(s,pos)
+          show(s,p,id)
+          api.nvim_win_set_cursor(s.w[4],cursor)
+          return
+        end
+      end
+    end
+  end
+end
+
 function M.open(models,prefix,default)
   if state then return focus(state,1) end
   local s={w={},model=default,default_model=default,prefix=prefix or "<localleader>",models=models,origin=api.nvim_get_current_win(),cwd=fn.getcwd(),
@@ -929,7 +971,9 @@ function M.open(models,prefix,default)
     else bind(s,i,function(k,f) V.map(b,k,f) end) end
   end
   api.nvim_create_autocmd("VimResized",{group=s.group,callback=function() V.layout(s) end})
+  api.nvim_create_autocmd("WinLeave",{group=s.group,callback=function() sharedMaps(s,false) end})
   api.nvim_create_autocmd("WinEnter",{group=s.group,callback=function()
+    sharedMaps(s,true)
     if not s.info then return end
     local w=api.nvim_get_current_win()
     if w~=s.w[3] and vim.tbl_contains(s.w,w) then V.hideSession(s) end
@@ -948,6 +992,7 @@ function M.open(models,prefix,default)
   projects(s)
   tree(s)
   focus(s,1)
+  V.guard(openOriginArticle)(s)
   V.timer(s)
 end
 return M
